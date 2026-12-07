@@ -1,0 +1,11 @@
+node_modules/
+dist/
+SPEC.md
+_refs/
+test-results/
+playwright-report/
+*.log
+.DS_Store
+coverage/
+.vite/
+.claude/

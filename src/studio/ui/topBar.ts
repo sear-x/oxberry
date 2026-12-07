@@ -1,0 +1,127 @@
+import { DEFAULT_NAME, extensionFor, LIMITS } from '../../core';
+import { exportButtonLabel } from '../io/exporter';
+import { renameShot } from '../state/actions';
+import type { Store, Tool } from '../state/store';
+import { createButton, setButtonLabel } from './controls/button';
+import { createSegmented } from './controls/segmented';
+import { h } from './dom';
+import { icon } from './icons';
+
+export interface TopBarHandlers {
+  onFit(): void;
+  onCopy(): void;
+  onExport(): void;
+}
+
+/** 44px top bar: mark + shot name, tools in the centre, recipe / copy / export on the right. */
+export function createTopBar(store: Store, handlers: TopBarHandlers): HTMLElement {
+  // Left: mark and editable shot name with a muted extension.
+  const nameInput = h('input', {
+    class: 'shot-name__input',
+    type: 'text',
+    spellcheck: 'false',
+    autocomplete: 'off',
+    maxlength: LIMITS.nameLength,
+    'aria-label': 'Shot name',
+  });
+  const extension = h('span', { class: 'shot-name__ext' });
+  nameInput.addEventListener('input', () => renameShot(store, nameInput.value));
+  nameInput.addEventListener('focus', () => nameInput.select());
+  nameInput.addEventListener('blur', () => {
+    if (nameInput.value.trim() === '') renameShot(store, DEFAULT_NAME);
+  });
+  nameInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' || event.key === 'Escape') nameInput.blur();
+  });
+
+  const mark = h('span', { class: 'topbar__mark', title: 'Oxberry' }, [icon('mark', 20)]);
+  const left = h('div', { class: 'topbar__left' }, [
+    mark,
+    h('label', { class: 'shot-name', title: 'Shot name, used for the exported file' }, [nameInput, extension]),
+  ]);
+
+  // Centre: tools.
+  const tools = createSegmented<Tool>({
+    label: 'Tool',
+    className: 'segmented--tools',
+    value: store.state.tool,
+    options: [
+      { value: 'select', label: 'Select', icon: 'select', kbd: 'V', title: 'Select and move blur boxes, drag to pan (V)' },
+      { value: 'blur', label: 'Blur', icon: 'blur', kbd: 'B', title: 'Drag over sensitive text to blur it (B)' },
+    ],
+    onChange: (tool) => store.set({ tool }),
+  });
+  const fit = createButton({
+    label: 'Fit',
+    icon: 'fit',
+    title: 'Fit the whole shot in view',
+    onClick: handlers.onFit,
+  });
+  const center = h('div', { class: 'topbar__center' }, [tools.el, fit]);
+
+  // Right: history (Milestone 2), recipe drawer, copy, export.
+  const undo = createButton({
+    label: 'Undo',
+    icon: 'undo',
+    iconOnly: true,
+    title: 'Undo arrives in the next milestone',
+    onClick: () => undefined,
+  });
+  const redo = createButton({
+    label: 'Redo',
+    icon: 'redo',
+    iconOnly: true,
+    title: 'Redo arrives in the next milestone',
+    onClick: () => undefined,
+  });
+  undo.disabled = true;
+  redo.disabled = true;
+
+  const recipe = createButton({
+    label: 'Recipe JSON',
+    icon: 'braces',
+    title: 'View, import or export this shot as a recipe',
+    onClick: () => store.set({ drawerOpen: !store.state.drawerOpen }),
+  });
+  const copy = createButton({
+    label: 'Copy',
+    icon: 'copy',
+    title: 'Copy the finished shot to the clipboard as PNG',
+    onClick: handlers.onCopy,
+  });
+  const exportButton = createButton({
+    label: exportButtonLabel(store.state.recipe.output.format),
+    icon: 'download',
+    variant: 'primary',
+    title: 'Save the finished shot to your Downloads folder',
+    onClick: handlers.onExport,
+  });
+
+  const right = h('div', { class: 'topbar__right' }, [
+    undo,
+    redo,
+    h('span', { class: 'topbar__divider' }),
+    recipe,
+    copy,
+    exportButton,
+  ]);
+
+  const update = () => {
+    const state = store.state;
+    const hasImage = state.image !== null;
+    if (document.activeElement !== nameInput && nameInput.value !== state.recipe.name) {
+      nameInput.value = state.recipe.name;
+    }
+    extension.textContent = `.${extensionFor(state.recipe.output.format)}`;
+    tools.set(state.tool);
+    fit.disabled = !hasImage;
+    copy.disabled = !hasImage;
+    exportButton.disabled = !hasImage;
+    setButtonLabel(exportButton, exportButtonLabel(state.recipe.output.format));
+    recipe.setAttribute('aria-pressed', String(state.drawerOpen));
+  };
+
+  store.subscribe(update);
+  update();
+  return h('header', { class: 'topbar' }, [left, center, right]);
+}

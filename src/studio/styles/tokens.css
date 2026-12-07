@@ -1,0 +1,27 @@
+/* Palette and type tokens, taken directly from DESIGN.md section 3 and 4. */
+:root {
+  --stage: #0b0c0e;
+  --panel: #131519;
+  --control: #1b1e24;
+  --hover: #232730;
+  --border: #262a33;
+  --divider: #1d2027;
+
+  --text: #eceef2;
+  --text-2: #969ca8;
+  --text-3: #666c78;
+
+  --primary: #eceef2;
+  --primary-ink: #0e1014;
+  --accent: #4c8dff;
+  --danger: #e5717b;
+
+  --font-ui: 'Plus Jakarta Sans Variable', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', 'Cascadia Mono', Consolas, ui-monospace, monospace;
+
+  --radius: 7px;
+  --radius-sm: 6px;
+  --topbar-h: 44px;
+  --inspector-w: 288px;
+  --control-h: 28px;
+}
