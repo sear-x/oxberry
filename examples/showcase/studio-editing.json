@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "name": "oxberry-studio-editing",
+  "source": { "name": "studio-editing.png", "width": 2880, "height": 1800 },
+  "secondary": null,
+  "layout": { "kind": "single", "gap": 48, "phoneScale": 80, "split": 50 },
+  "frame": { "aspect": "auto", "padding": 140, "radius": 18, "shadow": 60 },
+  "backdrop": { "kind": "preset", "id": "dusk" },
+  "blurs": [{ "id": "blur-1", "x": 270, "y": 1420, "w": 130, "h": 60, "strength": 12 }],
+  "annotations": [
+    { "id": "note-1", "kind": "callout", "x": 1369, "y": 112 },
+    { "id": "note-2", "kind": "callout", "x": 1291, "y": 520 },
+    { "id": "note-3", "kind": "arrow", "x1": 1262, "y1": 552, "x2": 1118, "y2": 676 },
+    { "id": "note-4", "kind": "callout", "x": 2279, "y": 978 },
+    { "id": "note-5", "kind": "callout", "x": 2666, "y": 118 }
+  ],
+  "annotationStyle": { "color": "#f5a524", "size": 34 },
+  "output": { "format": "png", "scale": 1 }
+}

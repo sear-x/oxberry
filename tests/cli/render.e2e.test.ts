@@ -334,13 +334,17 @@ describe('oxberry CLI: multi-shot layouts', () => {
     for (const channel of rgb(image.at(PAD + 100, y))) expect(channel).toBeGreaterThan(225);
   });
 
-  it('before / after blurs the After image too', async () => {
-    // Use the striped image as the After image: a blur over the After half must flatten it.
+  it('before / after: each blur box hides only its own image', async () => {
+    // Use the striped image as the After image: only a box that targets it may flatten it.
     const recipe = await writeRecipe(
       'split-blur.json',
       baseRecipe({
         layout: { kind: 'before-after', gap: 48, phoneScale: 80, split: 10 },
-        blurs: [{ id: 'blur-1', x: 100, y: 100, w: 100, h: 100, strength: 16 }],
+        blurs: [
+          { id: 'blur-1', x: 100, y: 100, w: 100, h: 40, strength: 16, target: 'secondary' },
+          // A Before box that lies right of the divider is covered by the After half.
+          { id: 'blur-2', x: 100, y: 150, w: 100, h: 40, strength: 16 },
+        ],
       }),
     );
     const result = await cli([
@@ -354,9 +358,11 @@ describe('oxberry CLI: multi-shot layouts', () => {
     ]);
     expect(result.code).toBe(0);
     const image = await decode(file('split-blur.png'));
-    const y = PAD + 150;
+    const y = PAD + 120;
     expect(contrast(image, PAD + 130, PAD + 170, y)).toBeLessThan(12);
     expect(contrast(image, PAD + 210, PAD + 250, y)).toBe(255);
+    // The Before box did not bleed onto the After half.
+    expect(contrast(image, PAD + 130, PAD + 170, PAD + 170)).toBe(255);
   });
 });
 

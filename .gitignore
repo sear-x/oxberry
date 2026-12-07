@@ -10,3 +10,6 @@ playwright-report/
 coverage/
 .vite/
 .claude/
+# Showcase screenshots and renders: kept out until they are approved for commit.
+examples/showcase/raw/
+examples/showcase/out/

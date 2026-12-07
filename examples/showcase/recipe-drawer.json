@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "name": "oxberry-recipe-drawer",
+  "source": { "name": "recipe-drawer.png", "width": 2880, "height": 1800 },
+  "secondary": null,
+  "layout": { "kind": "single", "gap": 48, "phoneScale": 80, "split": 50 },
+  "frame": { "aspect": "auto", "padding": 140, "radius": 18, "shadow": 60 },
+  "backdrop": { "kind": "preset", "id": "stone" },
+  "blurs": [{ "id": "blur-1", "x": 270, "y": 1420, "w": 130, "h": 60, "strength": 12 }],
+  "annotations": [
+    { "id": "note-1", "kind": "callout", "x": 2701, "y": 104 },
+    { "id": "note-2", "kind": "arrow", "x1": 2660, "y1": 100, "x2": 2462, "y2": 86 },
+    { "id": "note-3", "kind": "callout", "x": 2040, "y": 1180 },
+    { "id": "note-4", "kind": "callout", "x": 2648, "y": 1752 }
+  ],
+  "annotationStyle": { "color": "#e5484d", "size": 34 },
+  "output": { "format": "png", "scale": 1 }
+}

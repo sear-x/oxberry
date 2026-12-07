@@ -61,13 +61,34 @@ export function blurSpace(layout: Layout, target: BlurTarget = 'primary'): CardS
   };
 }
 
-/** Which image a new blur box started at this layout point should hide. */
+/**
+ * Which image a new blur box started at this layout point should hide: the
+ * phone card in Desktop + Phone, or the After half (right of the divider) in
+ * Before / After. Everywhere else it is the main screenshot.
+ */
 export function blurTargetAt(layout: Layout, point: Point): BlurTarget {
-  const card = layout.kind === 'desktop-phone' ? layout.secondary : null;
-  if (!card) return 'primary';
+  if (!layout.secondary || !layout.secondarySource) return 'primary';
+  if (layout.kind === 'before-after') {
+    return layout.splitX !== null && point.x > layout.image.x + layout.splitX ? 'secondary' : 'primary';
+  }
+  if (layout.kind !== 'desktop-phone') return 'primary';
+  const card = layout.secondary;
   const inside =
     point.x >= card.x && point.y >= card.y && point.x <= card.x + card.w && point.y <= card.y + card.h;
   return inside ? 'secondary' : 'primary';
+}
+
+/**
+ * The part of the canvas, in layout units, where a blur box with this target
+ * can be seen. In Before / After each image only shows on its own side of the
+ * divider; in every other layout nothing is cut off, so the result is null.
+ */
+export function blurVisibleSpan(layout: Layout, target: BlurTarget = 'primary'): { from: number; to: number } | null {
+  if (layout.kind !== 'before-after' || layout.splitX === null || !layout.secondarySource) return null;
+  const divider = layout.image.x + layout.splitX;
+  return target === 'secondary'
+    ? { from: divider, to: layout.image.x + layout.image.w }
+    : { from: layout.image.x, to: divider };
 }
 
 export function spaceRectToLayout(rect: Rect, space: CardSpace): Rect {

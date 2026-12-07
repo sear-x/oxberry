@@ -72,16 +72,41 @@
   border-color: var(--accent);
 }
 
-.shot-name__input {
-  field-sizing: content;
+/*
+ * The name field is exactly as wide as its text, so the extension sits right
+ * beside it. A hidden copy of the text (the sizer) shares one grid cell with
+ * the input and sets the width; this works in every browser.
+ */
+.shot-name__field {
+  display: inline-grid;
   min-width: 24px;
   max-width: 260px;
-  width: 110px;
+}
+
+.shot-name__sizer,
+.shot-name__input {
+  grid-area: 1 / 1;
+  min-width: 0;
   height: 26px;
   padding: 0;
+  font: inherit;
+  font-weight: 600;
+  letter-spacing: inherit;
+  line-height: 26px;
+}
+
+.shot-name__sizer {
+  /* One spare pixel so the caret never forces the text to scroll. */
+  padding-right: 1px;
+  overflow: hidden;
+  white-space: pre;
+  visibility: hidden;
+}
+
+.shot-name__input {
+  width: 100%;
   border: 0;
   background: transparent;
-  font-weight: 600;
   color: var(--text);
   text-overflow: ellipsis;
   user-select: text;
@@ -106,7 +131,7 @@
     display: none;
   }
 
-  .shot-name__input {
+  .shot-name__field {
     max-width: 140px;
   }
 }
@@ -274,27 +299,36 @@
   border-radius: 50%;
 }
 
-.note--pin:hover {
-  box-shadow: 0 0 0 1.5px rgba(236, 238, 242, 0.75);
+/*
+ * The ring hugs the pin as it is painted (--pin), not the hit target, which is
+ * larger for very small pins. One thin ring with a clear gap: the pin already
+ * has its own rim, so anything more reads as a bullseye.
+ */
+.note--pin::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: var(--pin, 100%);
+  height: var(--pin, 100%);
+  border-radius: 50%;
+  translate: -50% -50%;
+  outline: 1.5px solid transparent;
+  outline-offset: 2px;
+  pointer-events: none;
 }
 
-.note--pin[data-selected='true'] {
-  box-shadow:
-    0 0 0 2px rgba(0, 0, 0, 0.35),
-    0 0 0 3.5px var(--accent);
+.note--pin:hover::after {
+  outline-color: rgba(236, 238, 242, 0.55);
 }
 
+.note--pin[data-selected='true']::after {
+  outline-color: var(--accent);
+}
+
+/* An arrow is an invisible hit target; selecting it shows only its two end handles. */
 .note--arrow {
   transform-origin: 0 50%;
-  border-radius: 3px;
-}
-
-.note--arrow:hover {
-  box-shadow: inset 0 0 0 1px rgba(236, 238, 242, 0.45);
-}
-
-.note--arrow[data-selected='true'] {
-  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .note-handle {
@@ -947,10 +981,27 @@
   margin-top: 8px;
 }
 
+/* A loaded image: what it is and its size on one line, the file and its actions on the next. */
+.layout-slot + .layout-slot {
+  margin-top: 14px;
+}
+
+.slot-file__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 5px;
+}
+
 .slot-file__label {
-  display: block;
-  margin-bottom: 6px;
   color: var(--text-2);
+}
+
+.slot-file__dims {
+  flex: none;
+  color: var(--text-3);
+  font-size: 11.5px;
 }
 
 .slot-file .item-row {
@@ -968,7 +1019,7 @@
 .dot-swatches {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
 }
 
 .dot-swatch {
@@ -977,14 +1028,25 @@
   height: 18px;
   border-radius: 50%;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+  outline: 1.5px solid transparent;
+  outline-offset: 2px;
 }
 
+/* A near-black dot would vanish into the panel without a clearer edge. */
+.dot-swatch[data-dark='true'],
+.item-row__dot[data-dark='true'] {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28);
+}
+
+/* One thin ring with a small gap; it stays clear of the neighbouring dots. */
 .dot-swatch[aria-pressed='true'],
 .dot-swatch--custom[data-active='true'] {
-  box-shadow:
-    inset 0 0 0 1px rgba(0, 0, 0, 0.3),
-    0 0 0 2px var(--panel),
-    0 0 0 3.5px var(--text);
+  outline-color: var(--text);
+}
+
+/* Keyboard focus keeps the accent ring from the base styles. */
+.dot-swatch:focus-visible {
+  outline-color: var(--accent);
 }
 
 /* The custom well shows the current colour once it is not one of the presets. */

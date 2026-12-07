@@ -1,4 +1,4 @@
-import { numberStrokes } from '../annotations/digits';
+import { numberOutlines } from '../annotations/digits';
 import { arrowPolygon, calloutNumber, contrastInk, resolveNoteStyle } from '../annotations/geometry';
 import type { Point } from '../geometry';
 import type { Layout } from '../layout/layout';
@@ -15,13 +15,14 @@ const FULL_CIRCLE = Math.PI * 2;
  */
 export const NOTE_PROPORTIONS = {
   /** Width of the contrasting rim around a pin's disc. */
-  ring: 0.085,
+  ring: 0.075,
   /** Width of the contrasting outline around an arrow. */
-  outline: 0.045,
-  /** Digit height for one digit, and for two or more. */
-  digitHeight: 0.94,
-  digitHeightWide: 0.76,
-  digitStroke: 0.2,
+  outline: 0.06,
+  /** Width of the same-colour stroke that rounds an arrow's tip and barbs. */
+  arrowSoften: 0.05,
+  /** Digit height, and the widest a number may be before its digits shrink to fit the disc. */
+  digitHeight: 1,
+  digitMaxWidth: 1.3,
   shadowBlur: 0.7,
   shadowOffset: 0.16,
 } as const;
@@ -48,26 +49,35 @@ function clearShadow(ctx: Canvas2DLike): void {
   ctx.shadowOffsetY = 0;
 }
 
-/** A solid arrow: a hairline contrasting outline (which carries the soft shadow), then the fill on top. */
+/**
+ * A solid arrow, in three layers: the whole shape in the ink colour (it casts
+ * the soft shadow), a hairline ink outline, then the fill on top with a thin
+ * rounded edge so the tip and barbs are crisp without being needle-sharp.
+ */
 function drawArrow(ctx: Canvas2DLike, tail: Point, head: Point, size: number, color: string, ink: string): void {
   const outline = arrowPolygon(tail, head, size);
   if (outline.length === 0) return;
+  ctx.lineJoin = 'round';
 
   tracePolygon(ctx, outline);
   setShadow(ctx, size);
-  ctx.lineJoin = 'round';
+  ctx.fillStyle = ink;
+  ctx.fill();
+  clearShadow(ctx);
   // The stroke is centred on the edge, so half of it hides under the fill.
   ctx.lineWidth = size * NOTE_PROPORTIONS.outline * 2;
   ctx.strokeStyle = ink;
   ctx.stroke();
-  clearShadow(ctx);
 
   tracePolygon(ctx, outline);
   ctx.fillStyle = color;
   ctx.fill();
+  ctx.lineWidth = size * NOTE_PROPORTIONS.arrowSoften;
+  ctx.strokeStyle = color;
+  ctx.stroke();
 }
 
-/** A numbered pin: thin rim in the ink colour, disc in the annotation colour, stroked number. */
+/** A numbered pin: thin rim in the ink colour, disc in the annotation colour, bold filled number. */
 function drawPin(ctx: Canvas2DLike, centre: Point, size: number, value: number, color: string, ink: string): void {
   ctx.beginPath();
   ctx.arc(centre.x, centre.y, size, 0, FULL_CIRCLE);
@@ -81,22 +91,22 @@ function drawPin(ctx: Canvas2DLike, centre: Point, size: number, value: number, 
   ctx.fillStyle = color;
   ctx.fill();
 
-  const strokes = numberStrokes(value);
-  const height = size * (value > 9 ? NOTE_PROPORTIONS.digitHeightWide : NOTE_PROPORTIONS.digitHeight);
+  const number = numberOutlines(value);
+  // Long numbers shrink so they always sit inside the disc.
+  const height = size * Math.min(NOTE_PROPORTIONS.digitHeight, NOTE_PROPORTIONS.digitMaxWidth / number.width);
+  // One path for the whole number: counters are cut out by the non-zero fill rule.
   ctx.beginPath();
-  for (const line of strokes.lines) {
-    line.forEach((point, index) => {
+  for (const polygon of number.polygons) {
+    polygon.forEach((point, index) => {
       const x = centre.x + point.x * height;
       const y = centre.y + point.y * height;
       if (index === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     });
+    ctx.closePath();
   }
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.lineWidth = size * NOTE_PROPORTIONS.digitStroke;
-  ctx.strokeStyle = ink;
-  ctx.stroke();
+  ctx.fillStyle = ink;
+  ctx.fill();
 }
 
 /**

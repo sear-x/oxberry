@@ -1,9 +1,10 @@
-import { blurRadiusForStrength, clampRectToSource } from '../blur/geometry';
 import type { Point } from '../geometry';
-import { boxRectToContent, coverFit, type CoverFit } from '../layout/fitCover';
+import { coverFit, type CoverFit } from '../layout/fitCover';
 import type { Annotation, BlurRegion, OxberryRecipe } from './schema';
 
-function withoutTarget(blur: BlurRegion): BlurRegion {
+/** A blur box moved to the other image: its target flips, its pixels stay as they are. */
+function flipTarget(blur: BlurRegion): BlurRegion {
+  if (blur.target !== 'secondary') return { ...blur, target: 'secondary' };
   const { target: _target, ...rest } = blur;
   return rest;
 }
@@ -24,13 +25,12 @@ function mapAnnotation(note: Annotation, fit: CoverFit): Annotation {
  * becomes the main one. Returns the recipe unchanged when it has no second
  * screenshot.
  *
- * Blur boxes keep hiding what they hid:
- * - Desktop + Phone (and single): each box stays with its own image, so its
- *   target simply flips.
- * - Before / After: a main-screenshot box covers the same spot on both halves.
- *   It is re-expressed in the new main screenshot's pixels so it keeps
- *   covering that spot on both halves; nothing is silently un-blurred. Pins
- *   and arrows are moved the same way so they stay over the same spot.
+ * Every blur box belongs to one image and stays with it, in that image's own
+ * pixels, so its target simply flips and it keeps hiding what it hid.
+ *
+ * Pins and arrows are stored in main-screenshot pixels. In Before / After the
+ * two images share one card, so they are re-expressed in the new main
+ * screenshot's pixels and stay over the same spot of the card.
  *
  * Follow it with fitRecipeToSources to snap everything to whole pixels.
  */
@@ -38,26 +38,15 @@ export function swapRecipeSources(recipe: OxberryRecipe): OxberryRecipe {
   const second = recipe.secondary;
   if (!second) return recipe;
   const first = recipe.source;
-  const swapped = { ...recipe, source: { ...second }, secondary: { ...first } };
-
-  if (recipe.layout.kind !== 'before-after') {
-    return {
-      ...swapped,
-      blurs: recipe.blurs.map((blur) =>
-        blur.target === 'secondary' ? withoutTarget(blur) : { ...blur, target: 'secondary' as const },
-      ),
-    };
-  }
+  const swapped = {
+    ...recipe,
+    source: { ...second },
+    secondary: { ...first },
+    blurs: recipe.blurs.map(flipTarget),
+  };
+  if (recipe.layout.kind !== 'before-after') return swapped;
 
   // How the old second image was fitted over the old main card.
   const fit = coverFit(second, first);
-  return {
-    ...swapped,
-    blurs: recipe.blurs.map((blur) => {
-      if (blur.target === 'secondary') return withoutTarget(blur);
-      const rect = clampRectToSource(boxRectToContent(blur, fit), second);
-      return { ...blur, ...rect, strength: blurRadiusForStrength(blur.strength / fit.scale) };
-    }),
-    annotations: recipe.annotations.map((note) => mapAnnotation(note, fit)),
-  };
+  return { ...swapped, annotations: recipe.annotations.map((note) => mapAnnotation(note, fit)) };
 }

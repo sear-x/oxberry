@@ -16,7 +16,7 @@ import {
   moveAnnotation,
   moveAnnotationWithin,
   nextAnnotationId,
-  numberStrokes,
+  numberOutlines,
   resolveNoteStyle,
   type Annotation,
   type ArrowAnnotation,
@@ -145,6 +145,26 @@ describe('arrowPolygon', () => {
     expect(Math.abs(points[2]!.y)).toBeGreaterThan(Math.abs(points[1]!.y));
   });
 
+  it('has a notched head: the shaft joins ahead of the swept-back barbs', () => {
+    const points = arrowPolygon({ x: 0, y: 0 }, { x: 200, y: 0 }, 10);
+    const neckX = points[1]!.x;
+    const barbX = points[2]!.x;
+    expect(barbX).toBeCloseTo(200 - 18);
+    expect(neckX).toBeGreaterThan(barbX);
+    expect(neckX).toBeLessThan(200);
+  });
+
+  it('keeps a sturdy shaft that tapers gently toward the tail', () => {
+    const points = arrowPolygon({ x: 0, y: 0 }, { x: 200, y: 0 }, 10);
+    const tailHalf = Math.abs(points[0]!.y);
+    const shaftHalf = Math.abs(points[1]!.y);
+    expect(shaftHalf).toBeCloseTo(2.8);
+    expect(tailHalf).toBeCloseTo(1.4);
+    // The smallest size still gets a shaft that is not hair-thin.
+    const small = arrowPolygon({ x: 0, y: 0 }, { x: 200, y: 0 }, 8);
+    expect(Math.abs(small[1]!.y)).toBeGreaterThanOrEqual(2.5);
+  });
+
   it('shrinks the head on a short arrow so the shaft survives', () => {
     const points = arrowPolygon({ x: 0, y: 0 }, { x: 10, y: 0 }, 20);
     const neckX = points[1]!.x;
@@ -160,35 +180,53 @@ describe('arrowPolygon', () => {
   });
 });
 
-describe('numberStrokes', () => {
-  it('draws every digit inside a box one unit tall, centred on the origin', () => {
+describe('numberOutlines', () => {
+  /** Round digits overshoot the flat ones a little, as they do in the font. */
+  const OVERSHOOT = 0.02;
+
+  it('draws every digit one unit tall and centred on the origin', () => {
     for (let value = 0; value <= 9; value++) {
-      const { lines, width } = numberStrokes(value);
-      expect(lines.length).toBeGreaterThan(0);
-      expect(width).toBeCloseTo(0.6);
-      const points = lines.flat();
-      for (const point of points) {
-        expect(Math.abs(point.y)).toBeLessThanOrEqual(0.5 + 1e-9);
-        expect(Math.abs(point.x)).toBeLessThanOrEqual(width / 2 + 1e-9);
-      }
+      const { polygons, width } = numberOutlines(value);
+      expect(polygons.length).toBeGreaterThan(0);
+      expect(width).toBeGreaterThan(0.35);
+      expect(width).toBeLessThan(0.85);
+      const points = polygons.flat();
+      const xs = points.map((p) => p.x);
+      const ys = points.map((p) => p.y);
+      // Exactly as wide as reported, centred left to right.
+      expect(Math.min(...xs)).toBeCloseTo(-width / 2);
+      expect(Math.max(...xs)).toBeCloseTo(width / 2);
       // Every digit reaches the top and the bottom of the box.
-      expect(Math.min(...points.map((p) => p.y))).toBeCloseTo(-0.5);
-      expect(Math.max(...points.map((p) => p.y))).toBeCloseTo(0.5);
+      expect(Math.min(...ys)).toBeLessThanOrEqual(-0.5 + 1e-9);
+      expect(Math.min(...ys)).toBeGreaterThanOrEqual(-0.5 - OVERSHOOT);
+      expect(Math.max(...ys)).toBeGreaterThanOrEqual(0.5 - 1e-9);
+      expect(Math.max(...ys)).toBeLessThanOrEqual(0.5 + OVERSHOOT);
     }
   });
 
-  it('lays two digits side by side around the centre', () => {
-    const one = numberStrokes(1);
-    const twelve = numberStrokes(12);
-    expect(twelve.width).toBeGreaterThan(one.width * 2);
-    const xs = twelve.lines.flat().map((p) => p.x);
-    expect(Math.min(...xs)).toBeLessThan(0);
-    expect(Math.max(...xs)).toBeGreaterThan(0);
-    expect(Math.max(...xs)).toBeLessThanOrEqual(twelve.width / 2 + 1e-9);
+  it('gives solid shapes: every polygon has area, and digits with a hole have a counter', () => {
+    for (let value = 0; value <= 9; value++) {
+      for (const polygon of numberOutlines(value).polygons) {
+        expect(polygon.length).toBeGreaterThanOrEqual(3);
+      }
+    }
+    expect(numberOutlines(1).polygons).toHaveLength(1);
+    expect(numberOutlines(7).polygons).toHaveLength(1);
+    expect(numberOutlines(0).polygons).toHaveLength(2);
+    expect(numberOutlines(8).polygons).toHaveLength(3);
   });
 
-  it('gives the same strokes every time', () => {
-    expect(numberStrokes(42)).toEqual(numberStrokes(42));
+  it('lays two digits side by side around the centre', () => {
+    const one = numberOutlines(1);
+    const twelve = numberOutlines(12);
+    expect(twelve.width).toBeGreaterThan(one.width * 2);
+    const xs = twelve.polygons.flat().map((p) => p.x);
+    expect(Math.min(...xs)).toBeCloseTo(-twelve.width / 2);
+    expect(Math.max(...xs)).toBeCloseTo(twelve.width / 2);
+  });
+
+  it('gives the same outlines every time', () => {
+    expect(numberOutlines(42)).toEqual(numberOutlines(42));
   });
 });
 

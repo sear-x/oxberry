@@ -86,6 +86,8 @@ export class AnnotationOverlay {
         item.body.style.top = `${centre.y - diameter / 2}px`;
         item.body.style.width = `${diameter}px`;
         item.body.style.height = `${diameter}px`;
+        // The selection ring follows the pin as painted, not the (possibly larger) hit target.
+        item.body.style.setProperty('--pin', `${sizePx * 2}px`);
       } else {
         const tail = toStage(note.x1, note.y1);
         const head = toStage(note.x2, note.y2);

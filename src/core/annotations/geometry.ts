@@ -88,18 +88,38 @@ export function resolveNoteStyle(note: Annotation, fallback: AnnotationStyle): A
   return { color: note.color ?? fallback.color, size: note.size ?? fallback.size };
 }
 
-/** Half-width of an arrow's tail as a share of its half-width at the head end of the shaft. */
-const TAIL_TAPER = 0.4;
+/**
+ * Proportions of an arrow. Lengths are multiples of the annotation size unless
+ * noted. The head is a swept-back chevron: its barbs sit further from the tip
+ * than the point where the shaft joins it, which leaves a notch on each side.
+ */
+const ARROW = {
+  /** Head length from tip to barbs, and the most of a short arrow it may take up. */
+  headLength: 1.8,
+  headMaxShare: 0.62,
+  /** Half-width at the barbs, as a share of the head length. */
+  headHalf: 0.52,
+  /** How far the shaft joins ahead of the barbs, as a share of the head length. */
+  notch: 0.2,
+  /** Half-width of the shaft where it meets the head, and the most of the head's half-width it may take. */
+  shaftHalf: 0.28,
+  shaftMaxShare: 0.5,
+  /** Floor for the shaft half-width in pixels, so the smallest sizes are not hair-thin. */
+  shaftMinHalf: 2.5,
+  /** Half-width of the tail as a share of the shaft's half-width at the head. */
+  tailTaper: 0.5,
+} as const;
 
 export function arrowLength(arrow: Pick<ArrowAnnotation, 'x1' | 'y1' | 'x2' | 'y2'>): number {
   return Math.hypot(arrow.x2 - arrow.x1, arrow.y2 - arrow.y1);
 }
 
 /**
- * Outline of a solid arrow as seven points: along one side of the shaft, round
- * the head, and back. `size` is the annotation size; the shaft and head scale
- * from it, and the head shrinks on very short arrows so it never swallows the
- * shaft. The shaft tapers from a fine tail to its full width at the head.
+ * Outline of a solid arrow as seven points: along one side of the shaft, out
+ * to the barb, the tip, and back down the other side. `size` is the annotation
+ * size; the shaft and head scale from it, and the head shrinks on very short
+ * arrows so it never swallows the shaft. The shaft tapers gently from the tail
+ * to its full width where it joins the notched head.
  * Returns an empty list for a zero-length arrow.
  */
 export function arrowPolygon(tail: Point, head: Point, size: number): Point[] {
@@ -111,19 +131,23 @@ export function arrowPolygon(tail: Point, head: Point, size: number): Point[] {
   const nx = -uy;
   const ny = ux;
 
-  const headLength = Math.min(size * 1.45, length * 0.6);
-  const headHalf = headLength * 0.5;
-  const shaftHalf = Math.min(size * 0.2, headHalf * 0.45);
-  const tailHalf = shaftHalf * TAIL_TAPER;
-  const neckX = head.x - ux * headLength;
-  const neckY = head.y - uy * headLength;
+  const headLength = Math.min(size * ARROW.headLength, length * ARROW.headMaxShare);
+  const headHalf = headLength * ARROW.headHalf;
+  const shaftHalf = Math.min(Math.max(size * ARROW.shaftHalf, ARROW.shaftMinHalf), headHalf * ARROW.shaftMaxShare);
+  const tailHalf = shaftHalf * ARROW.tailTaper;
+  // The barbs sit a full head length behind the tip; the shaft joins a little ahead of them.
+  const barbX = head.x - ux * headLength;
+  const barbY = head.y - uy * headLength;
+  const neckBack = headLength * (1 - ARROW.notch);
+  const neckX = head.x - ux * neckBack;
+  const neckY = head.y - uy * neckBack;
 
   return [
     { x: tail.x + nx * tailHalf, y: tail.y + ny * tailHalf },
     { x: neckX + nx * shaftHalf, y: neckY + ny * shaftHalf },
-    { x: neckX + nx * headHalf, y: neckY + ny * headHalf },
+    { x: barbX + nx * headHalf, y: barbY + ny * headHalf },
     { x: head.x, y: head.y },
-    { x: neckX - nx * headHalf, y: neckY - ny * headHalf },
+    { x: barbX - nx * headHalf, y: barbY - ny * headHalf },
     { x: neckX - nx * shaftHalf, y: neckY - ny * shaftHalf },
     { x: tail.x - nx * tailHalf, y: tail.y - ny * tailHalf },
   ];

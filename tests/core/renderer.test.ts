@@ -366,29 +366,29 @@ describe('renderRecipe: multi-shot layouts', () => {
     expect(draw?.args.slice(0, 9)).toEqual([tall.image, 0, 200, 1000, 600, 0, 0, 1000, 600]);
   });
 
-  it('before / after applies each blur box to both images', () => {
-    const { ctx, source, env, log, scratches } = setup();
+  it('before / after does not repeat a main-screenshot blur box on the After half', () => {
+    const { ctx, source, env, log, scratches, methods } = setup();
     const after = { image: { name: 'after-image' }, width: 2000, height: 1200 };
     const recipe = recipeWith({
       layout: { kind: 'before-after', gap: 48, phoneScale: 80, split: 50 },
+      // The box straddles the divider at x = 500.
       blurs: [{ id: 'b', x: 400, y: 100, w: 200, h: 40, strength: 10 }],
     });
     renderRecipe(ctx, source, recipe, env, after);
 
-    // One patch from each image.
-    expect(scratches).toHaveLength(3);
-    const grabs = [1, 2].map((n) => log.find((c) => c.surface === `scratch-${n}` && c.method === 'drawImage'));
-    expect(grabs[0]?.args[0]).toBe(source.image);
-    expect(grabs[1]?.args[0]).toBe(after.image);
-    // The After image has twice the pixels, so the box and the radius double.
-    const margin = 20 * BLUR_PASSES;
-    expect(grabs[1]?.args.slice(1, 5)).toEqual([800 - margin, 200 - margin, 400 + margin * 2, 80 + margin * 2]);
+    // One patch only, cut from the Before image; nothing is blurred out of the After image.
+    expect(scratches).toHaveLength(2);
+    const grab = log.find((c) => c.surface === 'scratch-1' && c.method === 'drawImage');
+    expect(grab?.args[0]).toBe(source.image);
 
-    // Both patches land on the same spot of the card.
+    // On the card: Before image, its blur, then the After image painted over
+    // everything right of the divider, which is what ends the blur at the divider.
     const cardDraws = log.filter((c) => c.surface === 'scratch-0' && c.method === 'drawImage');
-    expect(cardDraws).toHaveLength(4);
+    expect(cardDraws).toHaveLength(3);
     expect(cardDraws[1]?.args.slice(5, 9)).toEqual([400, 100, 200, 40]);
-    expect(cardDraws[3]?.args.slice(5, 9)).toEqual([400, 100, 200, 40]);
+    expect(cardDraws[2]?.args[0]).toBe(after.image);
+    const card = methods('scratch-0');
+    expect(card.lastIndexOf('clip')).toBeLessThan(card.lastIndexOf('drawImage'));
   });
 });
 
@@ -421,7 +421,9 @@ describe('renderRecipe: annotations', () => {
     expect(arcs[0]?.args.slice(0, 3)).toEqual([300, 500, 20]);
     expect(arcs[1]?.args[2]).toBeLessThan(20);
     const fills = log.filter((c) => c.surface === 'main' && c.method === 'fill');
-    expect(fills.map((c) => c.args[0])).toEqual(['#ffffff', '#ff0000']);
+    // Rim, disc, then the number filled in the ink colour. Nothing is stroked.
+    expect(fills.map((c) => c.args[0])).toEqual(['#ffffff', '#ff0000', '#ffffff']);
+    expect(log.some((c) => c.surface === 'main' && c.method === 'stroke')).toBe(false);
   });
 
   it('fills an arrow in the annotation colour over a contrasting outline', () => {
@@ -431,11 +433,11 @@ describe('renderRecipe: annotations', () => {
       annotationStyle: { color: '#ffe066', size: 12 },
     });
     renderRecipe(ctx, source, recipe, env);
-    const stroke = log.find((c) => c.surface === 'main' && c.method === 'stroke');
-    const fill = log.find((c) => c.surface === 'main' && c.method === 'fill');
-    // A light colour gets dark ink.
-    expect(stroke?.args[0]).toBe('#0e1014');
-    expect(fill?.args[0]).toBe('#ffe066');
+    const strokes = log.filter((c) => c.surface === 'main' && c.method === 'stroke').map((c) => c.args[0]);
+    const fills = log.filter((c) => c.surface === 'main' && c.method === 'fill').map((c) => c.args[0]);
+    // A light colour gets dark ink: the ink shape and outline first, the colour on top.
+    expect(fills).toEqual(['#0e1014', '#ffe066']);
+    expect(strokes).toEqual(['#0e1014', '#ffe066']);
   });
 
   it('draws nothing extra when there are no annotations', () => {
@@ -523,8 +525,8 @@ describe('renderRecipe: per-annotation style and render scale', () => {
     expect(arcs[0]?.args.slice(0, 3)).toEqual([100, 100, 10]);
     expect(arcs[2]?.args.slice(0, 3)).toEqual([300, 100, 30]);
     const fills = log.filter((c) => c.surface === 'main' && c.method === 'fill').map((c) => c.args[0]);
-    // Rim then disc, for each pin: light ink on red, dark ink on yellow.
-    expect(fills).toEqual(['#ffffff', '#ff0000', '#0e1014', '#ffe066']);
+    // Rim, disc, number for each pin: light ink on red, dark ink on yellow.
+    expect(fills).toEqual(['#ffffff', '#ff0000', '#ffffff', '#0e1014', '#ffe066', '#0e1014']);
   });
 
   it('draws an annotation outside the main screenshot, e.g. on the phone card', () => {
@@ -544,10 +546,12 @@ describe('renderRecipe: per-annotation style and render scale', () => {
       annotations: [{ id: 'a', kind: 'arrow', x1: 10, y1: 10, x2: 200, y2: 10, size: 20 }],
     });
     renderRecipe(ctx, source, recipe, env);
-    const stroke = log.find((c) => c.surface === 'main' && c.method === 'stroke');
-    // Half of the stroke hides under the fill, so the visible outline is under 1/20 of the size.
-    expect(Number(stroke?.args[1]) / 2).toBeLessThan(20 / 20 + 1e-9);
-    expect(Number(stroke?.args[1])).toBeGreaterThan(0);
+    const [ink, colour] = log.filter((c) => c.surface === 'main' && c.method === 'stroke');
+    // Half of each stroke lies outside the edge. The colour stroke covers part
+    // of the ink one, so the visible outline is under 1/20 of the size.
+    const visible = Number(ink?.args[1]) / 2 - Number(colour?.args[1]) / 2;
+    expect(visible).toBeLessThan(20 / 20 + 1e-9);
+    expect(visible).toBeGreaterThan(0);
   });
 
   it('renders the same composition at another pixel density on request', () => {

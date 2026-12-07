@@ -23,13 +23,25 @@ export function createTopBar(store: Store, handlers: TopBarHandlers): HTMLElemen
   const nameInput = h('input', {
     class: 'shot-name__input',
     type: 'text',
+    // A text input is about 20 characters wide by default; without this it would
+    // hold its grid cell open and leave a gap before the extension.
+    size: 1,
     spellcheck: 'false',
     autocomplete: 'off',
     maxlength: LIMITS.nameLength,
     'aria-label': 'Shot name',
   });
   const extension = h('span', { class: 'shot-name__ext' });
-  nameInput.addEventListener('input', () => renameShot(store, nameInput.value));
+  // A hidden copy of the name sets the field's width, so the extension hugs the text.
+  const sizer = h('span', { class: 'shot-name__sizer', 'aria-hidden': 'true' });
+  const field = h('span', { class: 'shot-name__field' }, [sizer, nameInput]);
+  const syncWidth = () => {
+    sizer.textContent = nameInput.value;
+  };
+  nameInput.addEventListener('input', () => {
+    syncWidth();
+    renameShot(store, nameInput.value);
+  });
   nameInput.addEventListener('focus', () => nameInput.select());
   nameInput.addEventListener('blur', () => {
     if (nameInput.value.trim() === '') renameShot(store, DEFAULT_NAME);
@@ -57,7 +69,7 @@ export function createTopBar(store: Store, handlers: TopBarHandlers): HTMLElemen
     open,
     clear,
     h('span', { class: 'topbar__divider' }),
-    h('label', { class: 'shot-name', title: 'Shot name, used for the exported file' }, [nameInput, extension]),
+    h('label', { class: 'shot-name', title: 'Shot name, used for the exported file' }, [field, extension]),
   ]);
 
   // Centre: tools.
@@ -132,6 +144,7 @@ export function createTopBar(store: Store, handlers: TopBarHandlers): HTMLElemen
     if (document.activeElement !== nameInput && nameInput.value !== state.recipe.name) {
       nameInput.value = state.recipe.name;
     }
+    syncWidth();
     extension.textContent = `.${extensionFor(state.recipe.output.format)}`;
     tools.set(state.tool);
     undo.disabled = !state.history.canUndo;

@@ -1,6 +1,7 @@
 import {
   calloutNumber,
   LIMITS,
+  luminance,
   normalizeHex,
   resolveNoteStyle,
   type Annotation,
@@ -22,6 +23,13 @@ const COLORS: readonly { hex: string; label: string }[] = [
   { hex: '#ffffff', label: 'White' },
   { hex: '#0e1014', label: 'Ink' },
 ];
+
+/** Colours this dark need a lighter edge to stay visible on the dark panel. */
+const DARK_BELOW = 0.04;
+
+function isDark(hex: string): boolean {
+  return luminance(hex) < DARK_BELOW;
+}
 
 function selectedNote(state: StudioState): Annotation | null {
   if (state.selection?.kind !== 'annotation') return null;
@@ -64,6 +72,7 @@ export function createAnnotationSection(store: Store): HTMLElement {
       'aria-label': color.label,
     });
     button.style.background = color.hex;
+    button.dataset.dark = String(isDark(color.hex));
     button.addEventListener('click', () => {
       setNoteStyle(store, targetId(), { color: color.hex });
       store.sealHistory();
@@ -153,6 +162,7 @@ export function createAnnotationSection(store: Store): HTMLElement {
       entry.name.textContent = name;
       entry.coords.textContent = noteCoords(note);
       entry.dot.style.background = look.color;
+      entry.dot.dataset.dark = String(isDark(look.color));
       entry.dot.title = `${name}: ${look.color}, size ${look.size}`;
       entry.row.dataset.selected = String(note.id === selected?.id);
     }
@@ -174,6 +184,7 @@ export function createAnnotationSection(store: Store): HTMLElement {
       swatch.button.setAttribute('aria-pressed', String(active));
     }
     well.dataset.active = String(!preset);
+    well.dataset.dark = String(!preset && isDark(shown.color));
     well.style.setProperty('--custom', shown.color);
     picker.value = shown.color;
     size.set(shown.size);

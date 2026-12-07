@@ -3,6 +3,7 @@ import {
   annotationBounds,
   blurSpace,
   blurTargetAt,
+  blurVisibleSpan,
   computeLayout,
   createDefaultRecipe,
   DEFAULT_FRAME,
@@ -91,10 +92,36 @@ describe('blurTargetAt', () => {
     expect(blurTargetAt(layout, { x: 960, y: 200 })).toBe('primary');
   });
 
-  it('is always the main screenshot in the other layouts', () => {
+  it('before / after: left of the divider is the Before image, right of it the After image', () => {
+    // The card starts at x = 40 and the divider sits at 50% of its 680px width.
     const split = computeLayout(desktop, frame, 1, { layout: settings({ kind: 'before-after' }), secondary: desktop });
-    expect(blurTargetAt(split, { x: 600, y: 200 })).toBe('primary');
+    expect(blurTargetAt(split, { x: 100, y: 200 })).toBe('primary');
+    expect(blurTargetAt(split, { x: 380, y: 200 })).toBe('primary');
+    expect(blurTargetAt(split, { x: 381, y: 200 })).toBe('secondary');
+    expect(blurTargetAt(split, { x: 600, y: 200 })).toBe('secondary');
+  });
+
+  it('is always the main screenshot when there is no second image', () => {
+    const waiting = computeLayout(desktop, frame, 1, { layout: settings({ kind: 'before-after' }), secondary: null });
+    expect(blurTargetAt(waiting, { x: 600, y: 200 })).toBe('primary');
     expect(blurTargetAt(computeLayout(desktop, frame, 1), { x: 600, y: 200 })).toBe('primary');
+  });
+});
+
+describe('blurVisibleSpan', () => {
+  it('before / after: each image shows only on its own side of the divider', () => {
+    const split = computeLayout(desktop, frame, 1, {
+      layout: settings({ kind: 'before-after', split: 25 }),
+      secondary: desktop,
+    });
+    expect(blurVisibleSpan(split)).toEqual({ from: 40, to: 210 });
+    expect(blurVisibleSpan(split, 'primary')).toEqual({ from: 40, to: 210 });
+    expect(blurVisibleSpan(split, 'secondary')).toEqual({ from: 210, to: 720 });
+  });
+
+  it('cuts nothing off in the other layouts', () => {
+    expect(blurVisibleSpan(phoneLayout(), 'secondary')).toBeNull();
+    expect(blurVisibleSpan(computeLayout(desktop, frame, 1))).toBeNull();
   });
 });
 
@@ -171,7 +198,7 @@ describe('swapRecipeSources', () => {
     expect(swapRecipeSources(swapped)).toEqual(recipe);
   });
 
-  it('before / after: a box keeps covering the same spot on both halves', () => {
+  it('before / after: a box stays with its own image, and pins stay over the same spot', () => {
     // After is the same shape at twice the pixels.
     const recipe: OxberryRecipe = {
       ...recipeFor({ kind: 'before-after' }, [{ id: 'a', x: 100, y: 50, w: 200, h: 40, strength: 10 }]),
@@ -180,9 +207,11 @@ describe('swapRecipeSources', () => {
     };
     const swapped = swapRecipeSources(recipe);
     expect(swapped.source).toEqual({ name: 'after.png', width: 1360, height: 800 });
-    // Still a main-screenshot box (so it blurs both halves), now in the bigger image's pixels.
-    expect(swapped.blurs).toEqual([{ id: 'a', x: 200, y: 100, w: 400, h: 80, strength: 20 }]);
+    // The box still hides the same pixels of the same image, which is now the second one.
+    expect(swapped.blurs).toEqual([{ id: 'a', x: 100, y: 50, w: 200, h: 40, strength: 10, target: 'secondary' }]);
     expect(swapped.annotations).toEqual([{ id: 'n', kind: 'callout', x: 680, y: 400 }]);
+    // Swapping back restores every box.
+    expect(swapRecipeSources(swapped).blurs).toEqual(recipe.blurs);
   });
 
   it('before / after: a box that hid only the After image becomes a main-screenshot box', () => {

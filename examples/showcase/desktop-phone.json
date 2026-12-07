@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "name": "oxberry-desktop-phone",
+  "source": { "name": "desktop-phone.png", "width": 2880, "height": 1800 },
+  "secondary": null,
+  "layout": { "kind": "single", "gap": 48, "phoneScale": 80, "split": 50 },
+  "frame": { "aspect": "auto", "padding": 140, "radius": 18, "shadow": 60 },
+  "backdrop": { "kind": "preset", "id": "mesh" },
+  "blurs": [{ "id": "blur-1", "x": 236, "y": 1300, "w": 100, "h": 50, "strength": 12 }],
+  "annotations": [
+    { "id": "note-1", "kind": "callout", "x": 2284, "y": 188 },
+    { "id": "note-2", "kind": "callout", "x": 2023, "y": 393 },
+    { "id": "note-3", "kind": "arrow", "x1": 2008, "y1": 432, "x2": 1964, "y2": 690 },
+    { "id": "note-4", "kind": "callout", "x": 2284, "y": 534 }
+  ],
+  "annotationStyle": { "color": "#4c8dff", "size": 34 },
+  "output": { "format": "png", "scale": 1 }
+}

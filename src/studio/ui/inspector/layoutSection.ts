@@ -47,12 +47,9 @@ function cropNote(before: Size, after: Size): string | null {
   const crop = coverCrop(after, before);
   const hidden = 1 - (crop.w * crop.h) / (after.width * after.height);
   if (hidden < CROP_WORTH_NOTING) return null;
-  const sides = crop.w < after.width - 0.5 ? 'left and right edges' : 'top and bottom edges';
+  const sides = crop.w < after.width - 0.5 ? 'left and right' : 'top and bottom';
   const percent = Math.max(1, Math.round(hidden * 100));
-  return (
-    `The After image is a different shape than the Before image, so it is cropped to fit the card: ` +
-    `about ${percent}% of it (its ${sides}) is hidden. Screenshots of the same size line up exactly.`
-  );
+  return `After image cropped about ${percent}% (${sides}) to fill the card.`;
 }
 
 /** Plain-words note when the phone shot is shrunk so far that its text will be soft, else null. */
@@ -63,8 +60,45 @@ function softNote(state: StudioState): string | null {
   if (shown >= SOFT_BELOW) return null;
   const canGrow = state.recipe.layout.phoneScale < LIMITS.phoneScale.max;
   const fixes = [canGrow ? 'raise Phone size' : null, layout.scale < 2 ? 'export at 2x' : null].filter(Boolean);
-  const advice = fixes.length > 0 ? ` To keep it readable, ${fixes.join(' or ')}.` : '';
-  return `The phone shot is exported at ${Math.round(shown * 100)}% of its real size, so small text may look soft.${advice}`;
+  const advice = fixes.length > 0 ? ` Fix: ${fixes.join(' or ')}.` : '';
+  return `Phone shot exported at ${Math.round(shown * 100)}% size; small text may look soft.${advice}`;
+}
+
+interface FileRow {
+  el: HTMLElement;
+  /** Sets the role label, e.g. "Before image". */
+  setLabel(text: string): void;
+  /** Shows a loaded file: its name (also the tooltip) and pixel size. */
+  setFile(name: string, width: number, height: number): void;
+}
+
+/**
+ * One loaded image as two calm lines: what it is and its pixel size, then the
+ * file name with its actions. The name gets the full row width, so it is cut
+ * short as late as possible and never competes with the size for space.
+ */
+function createFileRow(actions: HTMLElement[]): FileRow {
+  const label = h('span', { class: 'slot-file__label' });
+  const dims = h('span', { class: 'slot-file__dims mono' });
+  const name = h('span', { class: 'item-row__name slot-file__name' });
+  const el = h('div', { class: 'slot-file' }, [
+    h('div', { class: 'slot-file__head' }, [label, dims]),
+    h('div', { class: 'item-row', 'data-selected': 'true' }, [
+      h('div', { class: 'item-row__main' }, [icon('image', 14), name]),
+      ...actions,
+    ]),
+  ]);
+  return {
+    el,
+    setLabel: (text) => {
+      label.textContent = text;
+    },
+    setFile: (fileName, width, height) => {
+      name.textContent = fileName;
+      name.title = fileName;
+      dims.textContent = `${width} x ${height}`;
+    },
+  };
 }
 
 /** Layout: single shot, Desktop + Phone, or Before / After, plus both image slots. */
@@ -87,9 +121,6 @@ export function createLayoutSection(store: Store, handlers: LayoutSectionHandler
   const about = h('p', { class: 'insp-note layout-about' }, [aboutName, aboutText]);
 
   // Main screenshot: always one click away from being replaced.
-  const mainName = h('span', { class: 'item-row__name slot-file__name' });
-  const mainDims = h('span', { class: 'item-row__dims mono' });
-  const mainLabel = h('span', { class: 'slot-file__label' });
   const replaceMain = createButton({
     label: 'Replace the main screenshot',
     icon: 'open',
@@ -97,13 +128,8 @@ export function createLayoutSection(store: Store, handlers: LayoutSectionHandler
     size: 'small',
     onClick: handlers.onChooseImage,
   });
-  const mainFile = h('div', { class: 'slot-file layout-slot' }, [
-    mainLabel,
-    h('div', { class: 'item-row', 'data-selected': 'true' }, [
-      h('div', { class: 'item-row__main' }, [icon('image', 14), mainName, mainDims]),
-      replaceMain,
-    ]),
-  ]);
+  const mainFile = createFileRow([replaceMain]);
+  mainFile.el.classList.add('layout-slot');
 
   // Second image: an empty dashed slot, or the loaded file with replace / remove.
   const addLabel = h('span', { class: 'slot-add__label' });
@@ -111,9 +137,6 @@ export function createLayoutSection(store: Store, handlers: LayoutSectionHandler
   add.addEventListener('click', handlers.onChooseSecondary);
   const addHint = h('p', { class: 'insp-hint' }, ['or paste it with', h('span', { class: 'kbd', text: 'Ctrl+V' })]);
 
-  const fileName = h('span', { class: 'item-row__name slot-file__name' });
-  const fileDims = h('span', { class: 'item-row__dims mono' });
-  const fileLabel = h('span', { class: 'slot-file__label' });
   const replace = createButton({
     label: 'Replace the second image',
     icon: 'open',
@@ -129,15 +152,8 @@ export function createLayoutSection(store: Store, handlers: LayoutSectionHandler
     danger: true,
     onClick: () => removeSecondary(store),
   });
-  const file = h('div', { class: 'slot-file' }, [
-    fileLabel,
-    h('div', { class: 'item-row', 'data-selected': 'true' }, [
-      h('div', { class: 'item-row__main' }, [icon('image', 14), fileName, fileDims]),
-      replace,
-      remove,
-    ]),
-  ]);
-  const slot = h('div', { class: 'layout-slot' }, [add, addHint, file]);
+  const file = createFileRow([replace, remove]);
+  const slot = h('div', { class: 'layout-slot' }, [add, addHint, file.el]);
 
   const gap = createSlider({
     label: 'Gap',
@@ -194,26 +210,18 @@ export function createLayoutSection(store: Store, handlers: LayoutSectionHandler
     aboutName.textContent = copy.name;
     aboutText.textContent = ` ${copy.about}`;
 
-    mainFile.hidden = main === null;
-    mainLabel.textContent = current.kind === 'before-after' ? 'Before image' : 'Main screenshot';
-    if (main) {
-      mainName.textContent = main.name;
-      mainName.title = main.name;
-      mainDims.textContent = `${main.width} x ${main.height}`;
-    }
+    mainFile.el.hidden = main === null;
+    mainFile.setLabel(current.kind === 'before-after' ? 'Before image' : 'Main screenshot');
+    if (main) mainFile.setFile(main.name, main.width, main.height);
 
     slot.hidden = !multi;
     add.hidden = loaded !== null;
     addHint.hidden = loaded !== null;
-    file.hidden = loaded === null;
+    file.el.hidden = loaded === null;
     add.disabled = main === null;
     addLabel.textContent = main === null ? 'Load the main screenshot first' : `Add ${copy.slot.toLowerCase()}`;
-    fileLabel.textContent = copy.slot;
-    if (loaded) {
-      fileName.textContent = loaded.name;
-      fileName.title = loaded.name;
-      fileDims.textContent = `${loaded.width} x ${loaded.height}`;
-    }
+    file.setLabel(copy.slot);
+    if (loaded) file.setFile(loaded.name, loaded.width, loaded.height);
 
     phoneControls.hidden = current.kind !== 'desktop-phone';
     splitControls.hidden = current.kind !== 'before-after';
@@ -246,7 +254,7 @@ export function createLayoutSection(store: Store, handlers: LayoutSectionHandler
   return createSection('Layout', [
     h('div', { class: 'field' }, [kind.el]),
     about,
-    mainFile,
+    mainFile.el,
     slot,
     phoneControls,
     splitControls,

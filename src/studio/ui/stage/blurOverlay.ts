@@ -1,6 +1,7 @@
 import {
   blurSpace,
   blurTargetAt,
+  blurVisibleSpan,
   clamp,
   clampRectToSource,
   layoutPointToSpace,
@@ -25,6 +26,8 @@ import { cssPixelsPerSpacePixel, pointerToLayout } from './pointer';
 
 /** Below this on-screen size a box shows corner handles only. */
 const COMPACT_PX = 30;
+/** Space kept around a clipped box so the handles on its uncut sides stay whole and grabbable. */
+const HANDLE_ROOM_PX = 14;
 
 /**
  * The editing overlay for Privacy Blur boxes: outlines and handles drawn as
@@ -77,6 +80,21 @@ export class BlurOverlay {
       box.style.height = `${height}px`;
       box.dataset.selected = String(state.selection?.kind === 'blur' && state.selection.id === blur.id);
       box.dataset.compact = String(width < COMPACT_PX || height < COMPACT_PX);
+
+      // Before / After: an image only shows on its own side of the divider, so
+      // the outline stops there too, exactly like the blur painted underneath.
+      const span = blurVisibleSpan(layout, blur.target);
+      const cutLeft = span ? clamp((span.from - rect.x) * state.view.zoom, 0, width) : 0;
+      const cutRight = span ? clamp((rect.x + rect.w - span.to) * state.view.zoom, 0, width) : 0;
+      if (cutLeft + cutRight >= width) {
+        box.hidden = true;
+        continue;
+      }
+      const side = (cut: number) => (cut > 0 ? `${cut}px` : `-${HANDLE_ROOM_PX}px`);
+      box.style.clipPath =
+        cutLeft > 0 || cutRight > 0
+          ? `inset(-${HANDLE_ROOM_PX}px ${side(cutRight)} -${HANDLE_ROOM_PX}px ${side(cutLeft)})`
+          : '';
     }
   }
 

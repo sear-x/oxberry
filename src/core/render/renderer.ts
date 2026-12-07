@@ -2,7 +2,7 @@ import { getBackdropPreset, linearGradientLine, type BackdropPaint } from '../ba
 import { BLUR_PASSES, boxBlurRGBA } from '../blur/boxBlur';
 import { blurRadiusForStrength, expandWithinSource, intersectWithSource } from '../blur/geometry';
 import type { Rect, Size } from '../geometry';
-import { boxRectToContent, contentRectToBox, coverCrop, coverFit } from '../layout/fitCover';
+import { contentRectToBox, coverCrop, coverFit } from '../layout/fitCover';
 import { computeLayout, type Layout } from '../layout/layout';
 import type { Backdrop, BlurRegion, OxberryRecipe } from '../recipe/schema';
 import { drawAnnotations } from './annotations';
@@ -162,10 +162,10 @@ function drawCardBlurs(
 
 /**
  * The After half of a Before / After card: the second image scaled to cover
- * the card, shown right of the divider. Every main-screenshot blur box is
- * applied to it as well, so a box over the After half hides the After pixels,
- * not just the Before pixels underneath. Boxes that target the second image
- * are in its own pixels and hide the After half only.
+ * the card, shown right of the divider. It is painted over the Before image,
+ * so a main-screenshot blur box ends cleanly at the divider. `blurs` are the
+ * boxes that target the second image; they are in its own pixels and are
+ * clipped to the After half, so they never spill onto the Before side.
  */
 function drawAfterHalf(
   ctx: Canvas2DLike,
@@ -189,15 +189,11 @@ function drawAfterHalf(
   ctx.clip();
   ctx.drawImage(secondary.image, crop.x, crop.y, crop.w, crop.h, 0, 0, width, height);
   for (const region of blurs) {
-    const own = isSecondaryBlur(region);
-    const box = intersectWithSource(own ? region : boxRectToContent(region, fit), secondary);
+    const box = intersectWithSource(region, secondary);
     if (!box) continue;
     const onCard = contentRectToBox(box, fit);
     const dest = { x: onCard.x * kx, y: onCard.y * ky, w: onCard.w * kx, h: onCard.h * ky };
-    const strength = blurRadiusForStrength(region.strength);
-    // A main-screenshot box stays as strong on screen as it is on the Before half.
-    const radius = own ? strength : Math.max(1, Math.round(strength / fit.scale));
-    drawBlurBox(ctx, secondary, 's', box, radius, dest, env);
+    drawBlurBox(ctx, secondary, 's', box, blurRadiusForStrength(region.strength), dest, env);
   }
   ctx.restore();
 
@@ -285,7 +281,7 @@ export function renderRecipe(
   const card = buildCard(source, cardW, cardH, layout.radius * scale, env, (cardCtx) => {
     drawCardBlurs(cardCtx, source, 'p', primaryBlurs, cardW, cardH, env);
     if (layout.kind === 'before-after' && secondary && splitX !== null) {
-      drawAfterHalf(cardCtx, source, secondary, recipe.blurs, cardW, cardH, splitX, scale, env);
+      drawAfterHalf(cardCtx, source, secondary, secondaryBlurs, cardW, cardH, splitX, scale, env);
     }
   });
 
