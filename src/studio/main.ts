@@ -108,7 +108,6 @@ function boot(root: HTMLElement): void {
   const topBar = createTopBar(store, {
     onOpen: () => void chooseImage(),
     onClear: clear,
-    onFit: () => stage.fit(),
     onCopy: () => void exporter.copyPng(),
     onExport: () => void exporter.exportImage(),
   });

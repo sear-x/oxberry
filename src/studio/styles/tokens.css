@@ -24,4 +24,20 @@
   --topbar-h: 44px;
   --inspector-w: 288px;
   --control-h: 28px;
+
+  /* Rhythm: everything in the inspector sits on a 4px grid. */
+  --insp-pad: 16px;
+  --row-h: 32px;
+  /* Blur and annotation lists show six whole rows (6 x 32 + 5 gaps of 2), then scroll. */
+  --list-max-h: 202px;
+
+  /* Floating control surfaces on the stage (tool dock, readout pill). */
+  --glass: rgba(19, 21, 25, 0.86);
+  --glass-blur: 14px;
+  --float-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+
+  /* One easing curve; short for feedback, a little longer for things that enter. */
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur: 140ms;
+  --dur-enter: 200ms;
 }

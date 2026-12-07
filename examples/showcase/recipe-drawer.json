@@ -6,7 +6,7 @@
   "layout": { "kind": "single", "gap": 48, "phoneScale": 80, "split": 50 },
   "frame": { "aspect": "auto", "padding": 140, "radius": 18, "shadow": 60, "style": "glass" },
   "backdrop": { "kind": "preset", "id": "sunset-ember", "grain": 8 },
-  "blurs": [{ "id": "blur-1", "x": 270, "y": 1420, "w": 130, "h": 60, "strength": 12, "mode": "solid" }],
+  "blurs": [{ "id": "blur-1", "x": 300, "y": 1430, "w": 118, "h": 56, "strength": 12, "mode": "solid" }],
   "annotations": [
     { "id": "note-1", "kind": "spotlight", "x": 2044, "y": 90, "w": 836, "h": 1710 },
     { "id": "note-2", "kind": "text", "x": 1180, "y": 150, "text": "Every setting, as plain JSON", "color": "#18181b", "pill": "light" },

@@ -5,7 +5,7 @@ import type { FrameSettings, FrameStyle, LayoutKind } from '../recipe/schema';
  * What is drawn around one screenshot card.
  *
  * - `none`: a plain rounded card.
- * - `macos` / `browser`: an opaque window with a bar above the screenshot.
+ * - `macos` / `windows` / `browser`: an opaque window with a bar above the screenshot.
  * - `glass`: a frosted rim all round the screenshot.
  * - `phone`: a phone bezel all round the screenshot, with a camera pill.
  */
@@ -33,6 +33,7 @@ export const PHONE_SHAPE_RATIO = 1.6;
  */
 const METRICS = {
   macosBar: { share: 0.026, min: 28, max: 80 },
+  windowsBar: { share: 0.024, min: 28, max: 72 },
   browserBar: { share: 0.034, min: 36, max: 104 },
   /** Share of the shorter screenshot side. */
   glassRim: { share: 0.012, min: 6, max: 28 },
@@ -86,6 +87,8 @@ export function mainChrome(frame: FrameSettings, size: Size, kind: LayoutKind): 
   switch (frame.style ?? 'none') {
     case 'macos':
       return { ...plain('macos', radius), top: share(size.width, METRICS.macosBar) };
+    case 'windows':
+      return { ...plain('windows', radius), top: share(size.width, METRICS.windowsBar) };
     case 'browser':
       return { ...plain('browser', radius), top: share(size.width, METRICS.browserBar) };
     case 'glass':
@@ -107,6 +110,11 @@ export function phoneCardChrome(frame: FrameSettings, size: Size): Chrome {
 }
 
 /** Size of the card including its chrome. */
+/** True for chrome that is an opaque bar across the top of the window. */
+export function isWindowBar(kind: ChromeKind): kind is 'macos' | 'windows' | 'browser' {
+  return kind === 'macos' || kind === 'windows' || kind === 'browser';
+}
+
 export function chromeOuterSize(size: Size, chrome: Chrome): Size {
   return { width: size.width + chrome.left + chrome.right, height: size.height + chrome.top + chrome.bottom };
 }

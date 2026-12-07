@@ -7,9 +7,10 @@ export interface ReadoutHandlers {
   onZoomIn(): void;
   onZoomOut(): void;
   onZoomReset(): void;
+  onFit(): void;
 }
 
-/** Floating bottom bar: dot-grid toggle, zoom, exact output pixels, measured file size. */
+/** Floating bottom bar: dot-grid toggle, zoom and fit, exact output pixels, measured file size. */
 export function createReadoutPill(store: Store, handlers: ReadoutHandlers): HTMLElement {
   const gridToggle = createButton({
     label: 'Toggle dot grid',
@@ -36,6 +37,14 @@ export function createReadoutPill(store: Store, handlers: ReadoutHandlers): HTML
   const zoomValue = h('button', { class: 'readout__zoom mono', type: 'button', title: 'Reset zoom to 100%' });
   zoomValue.addEventListener('click', handlers.onZoomReset);
 
+  const fit = createButton({
+    label: 'Fit the whole shot in view',
+    icon: 'fit',
+    iconOnly: true,
+    size: 'small',
+    onClick: handlers.onFit,
+  });
+
   const dims = h('b', { class: 'mono' });
   const size = h('b', { class: 'mono readout__kb' });
   const sizeStat = h('div', { class: 'readout__stat' }, [h('span', { text: 'Est.' }), size]);
@@ -51,6 +60,7 @@ export function createReadoutPill(store: Store, handlers: ReadoutHandlers): HTML
     zoomOut,
     zoomValue,
     zoomIn,
+    fit,
     divider(),
     dimsStat,
     divider(),
@@ -66,6 +76,7 @@ export function createReadoutPill(store: Store, handlers: ReadoutHandlers): HTML
     zoomOut.disabled = !hasImage;
     zoomIn.disabled = !hasImage;
     zoomValue.disabled = !hasImage;
+    fit.disabled = !hasImage;
     zoomValue.textContent = hasImage ? `${Math.round(state.view.zoom * 100)}%` : '--';
 
     dims.textContent = layout ? `${layout.output.width} x ${layout.output.height} px` : '-- x -- px';

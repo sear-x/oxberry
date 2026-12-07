@@ -4,15 +4,14 @@
   "source": { "name": "studio-editing.png", "width": 2880, "height": 1800 },
   "secondary": null,
   "layout": { "kind": "single", "gap": 48, "phoneScale": 80, "split": 50 },
-  "frame": { "aspect": "auto", "padding": 140, "radius": 18, "shadow": 60, "style": "macos" },
+  "frame": { "aspect": "auto", "padding": 140, "radius": 18, "shadow": 60, "style": "windows" },
   "backdrop": { "kind": "preset", "id": "midnight-aurora", "grain": 6 },
-  "blurs": [{ "id": "blur-1", "x": 270, "y": 1420, "w": 130, "h": 60, "strength": 12, "mode": "pixelate" }],
+  "blurs": [{ "id": "blur-1", "x": 300, "y": 1430, "w": 118, "h": 56, "strength": 12, "mode": "pixelate" }],
   "annotations": [
-    { "id": "note-1", "kind": "callout", "x": 1369, "y": 112, "color": "#3b82f6" },
-    { "id": "note-2", "kind": "text", "x": 1235, "y": 440, "text": "Secrets blurred", "color": "#ffffff", "pill": "dark" },
-    { "id": "note-3", "kind": "arrow", "x1": 1330, "y1": 545, "x2": 1112, "y2": 690, "cx": 1175, "cy": 585, "color": "#ff4d4f" },
-    { "id": "note-4", "kind": "callout", "x": 2279, "y": 978, "color": "#10b981" },
-    { "id": "note-5", "kind": "callout", "x": 2590, "y": 118, "color": "#8b5cf6" }
+    { "id": "note-1", "kind": "text", "x": 150, "y": 112, "text": "Tools float on the canvas", "color": "#ffffff", "pill": "dark" },
+    { "id": "note-2", "kind": "arrow", "x1": 190, "y1": 216, "x2": 68, "y2": 708, "cx": 52, "cy": 420, "color": "#ff4d4f" },
+    { "id": "note-3", "kind": "callout", "x": 2300, "y": 910, "color": "#10b981" },
+    { "id": "note-4", "kind": "callout", "x": 636, "y": 1731, "color": "#8b5cf6" }
   ],
   "annotationStyle": { "color": "#3b82f6", "size": 34 },
   "output": { "format": "png", "scale": 1 }

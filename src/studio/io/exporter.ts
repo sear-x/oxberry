@@ -10,6 +10,8 @@ const MEASURE_DELAY_MS = 250;
 export class Exporter {
   private measureTimer = 0;
   private measureRun = 0;
+  /** A measurement asked for during a drag, held until the drag ends. */
+  private measureHeld = false;
 
   constructor(
     private readonly store: Store,
@@ -17,7 +19,8 @@ export class Exporter {
     private readonly toast: Toaster,
   ) {
     store.subscribe((state, prev) => {
-      if (pixelsChanged(state, prev) || state.recipe.output.format !== prev.recipe.output.format) {
+      const released = prev.interacting && !state.interacting && this.measureHeld;
+      if (released || pixelsChanged(state, prev) || state.recipe.output.format !== prev.recipe.output.format) {
         this.scheduleMeasure();
       }
     });
@@ -71,17 +74,23 @@ export class Exporter {
   /**
    * The size readout is measured, not guessed: shortly after the last change
    * the real output is encoded and its byte length shown. Until then the old
-   * number stays on screen, marked stale.
+   * number stays on screen, marked stale. Encoding needs the exact render, so
+   * it never runs in the middle of a drag: it waits for the release.
    */
   private scheduleMeasure(): void {
-    const { image, estimate } = this.store.state;
+    const { image, estimate, interacting } = this.store.state;
     window.clearTimeout(this.measureTimer);
     this.measureRun += 1;
+    this.measureHeld = false;
     if (!image) {
       this.store.set({ estimate: { bytes: null, stale: false } });
       return;
     }
     if (!estimate.stale) this.store.set({ estimate: { ...estimate, stale: true } });
+    if (interacting) {
+      this.measureHeld = true;
+      return;
+    }
     const run = this.measureRun;
     this.measureTimer = window.setTimeout(() => void this.measure(run), MEASURE_DELAY_MS);
   }

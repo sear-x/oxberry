@@ -16,6 +16,7 @@ import { createRow, createSection } from './section';
 const STYLES: readonly { value: FrameStyle; label: string; title: string }[] = [
   { value: 'none', label: 'None', title: 'A plain rounded card' },
   { value: 'macos', label: 'macOS', title: 'A macOS window with a title bar and traffic lights' },
+  { value: 'windows', label: 'Windows', title: 'A Windows 11 window with minimize, maximize and close' },
   { value: 'browser', label: 'Browser', title: 'A minimal browser window with an address pill' },
   { value: 'glass', label: 'Glass', title: 'A frosted glass rim around the screenshot' },
 ];
@@ -39,7 +40,7 @@ export function createFrameSection(store: Store): HTMLElement {
 
   const style = createSegmented<FrameStyle>({
     label: 'Frame style',
-    columns: 4,
+    columns: 5,
     value: frame.style ?? 'none',
     options: STYLES,
     onChange: (value) => {

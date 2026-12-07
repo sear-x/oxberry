@@ -357,6 +357,31 @@ describe('oxberry CLI: blur and annotations', () => {
     expect(rgb(image.at(PAD + 200, PAD + 28 + 5))).toEqual(MAIN_COLOR);
   });
 
+  it('draws a Windows title bar with its marks at the right', async () => {
+    const recipe = await writeRecipe('win.json', baseRecipe({ frame: { aspect: 'auto', padding: PAD, radius: 0, shadow: 0, style: 'windows' } }));
+    const result = await cli([recipe, '-i', file('main shot.png'), '-o', file('win.png')]);
+    expect(result.stderr).toBe('');
+    expect(result.code).toBe(0);
+    const image = await decode(file('win.png'));
+    // A 28 px bar is added on top of the 300 px screenshot.
+    expect(image.height).toBe(300 + 28 + PAD * 2);
+    // Dark screenshot, so a dark bar, and it is flat on the left: no traffic lights.
+    expect(rgb(image.at(PAD + 17, PAD + 14))).toEqual([0x25, 0x27, 0x2d]);
+    expect(rgb(image.at(PAD + 200, PAD + 10))).toEqual([0x25, 0x27, 0x2d]);
+    // Each of the three cells at the right holds a light mark (cells are 40.6 px wide).
+    // The marks are hairlines, so anti-aliasing leaves them well short of white.
+    for (const fromRight of [0, 1, 2]) {
+      const centre = PAD + MAIN.width - 40.6 * (fromRight + 0.5);
+      let brightest = 0;
+      for (let x = Math.floor(centre - 6); x <= centre + 6; x++) {
+        for (let y = PAD + 8; y <= PAD + 20; y++) brightest = Math.max(brightest, image.at(x, y)[0] ?? 0);
+      }
+      expect(brightest).toBeGreaterThan(90);
+    }
+    // The screenshot starts right under the bar.
+    expect(rgb(image.at(PAD + 200, PAD + 28 + 5))).toEqual(MAIN_COLOR);
+  });
+
   it('adds grain to the backdrop only', async () => {
     const recipe = await writeRecipe('grain.json', baseRecipe({ backdrop: { kind: 'color', hex: BACKDROP, grain: 20 } }));
     const result = await cli([recipe, '-i', file('main shot.png'), '-o', file('grain.png')]);

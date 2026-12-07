@@ -7,12 +7,12 @@
   "frame": { "aspect": "auto", "padding": 150, "radius": 18, "shadow": 60, "style": "browser", "url": "localhost:5173", "phoneBezel": true },
   "backdrop": { "kind": "preset", "id": "cobalt-studio", "grain": 6 },
   "blurs": [
-    { "id": "blur-1", "x": 270, "y": 1420, "w": 130, "h": 60, "strength": 12 },
+    { "id": "blur-1", "x": 300, "y": 1430, "w": 118, "h": 56, "strength": 12 },
     { "id": "blur-2", "x": 100, "y": 688, "w": 875, "h": 96, "strength": 14, "mode": "pixelate", "target": "secondary" }
   ],
   "annotations": [
-    { "id": "note-1", "kind": "callout", "x": 1335, "y": 130, "color": "#ffffff" },
-    { "id": "note-2", "kind": "callout", "x": 2790, "y": 130, "color": "#10b981" }
+    { "id": "note-1", "kind": "callout", "x": 150, "y": 773, "color": "#ffffff" },
+    { "id": "note-2", "kind": "callout", "x": 636, "y": 1731, "color": "#10b981" }
   ],
   "annotationStyle": { "color": "#3b82f6", "size": 34 },
   "output": { "format": "png", "scale": 1 }

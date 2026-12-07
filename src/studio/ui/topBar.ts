@@ -1,9 +1,8 @@
 import { DEFAULT_NAME, extensionFor, LIMITS } from '../../core';
 import { exportButtonLabel } from '../io/exporter';
 import { renameShot } from '../state/actions';
-import type { Store, Tool } from '../state/store';
+import type { Store } from '../state/store';
 import { createButton, setButtonLabel } from './controls/button';
-import { createSegmented } from './controls/segmented';
 import { h } from './dom';
 import { icon } from './icons';
 
@@ -12,12 +11,14 @@ export interface TopBarHandlers {
   onOpen(): void;
   /** Empties the stage to start a new shot. */
   onClear(): void;
-  onFit(): void;
   onCopy(): void;
   onExport(): void;
 }
 
-/** 44px top bar: mark, open / clear and the shot name, tools in the centre, recipe / copy / export on the right. */
+/**
+ * 44px top bar: mark, open / clear and the shot name on the left; history,
+ * recipe, copy and export on the right. The tools live in the stage dock.
+ */
 export function createTopBar(store: Store, handlers: TopBarHandlers): HTMLElement {
   // Left: mark and editable shot name with a muted extension.
   const nameInput = h('input', {
@@ -72,35 +73,6 @@ export function createTopBar(store: Store, handlers: TopBarHandlers): HTMLElemen
     h('label', { class: 'shot-name', title: 'Shot name, used for the exported file' }, [field, extension]),
   ]);
 
-  // Centre: tools.
-  const tools = createSegmented<Tool>({
-    label: 'Tool',
-    className: 'segmented--tools',
-    value: store.state.tool,
-    options: [
-      { value: 'select', label: 'Select', icon: 'select', kbd: 'V', title: 'Select and move blur boxes, drag to pan (V)' },
-      { value: 'blur', label: 'Blur', icon: 'blur', kbd: 'B', title: 'Drag over sensitive text to blur it (B)' },
-      { value: 'callout', label: 'Callout', icon: 'pin', kbd: 'C', title: 'Click to drop a numbered pin (C)' },
-      { value: 'arrow', label: 'Arrow', icon: 'arrow', kbd: 'A', title: 'Drag to draw an arrow (A)' },
-      { value: 'text', label: 'Text', icon: 'text', kbd: 'T', title: 'Click to drop a text label (T)' },
-      {
-        value: 'spotlight',
-        label: 'Spotlight',
-        icon: 'spotlight',
-        kbd: 'H',
-        title: 'Drag over what matters; everything else is dimmed (H)',
-      },
-    ],
-    onChange: (tool) => store.set({ tool }),
-  });
-  const fit = createButton({
-    label: 'Fit',
-    icon: 'fit',
-    title: 'Fit the whole shot in view',
-    onClick: handlers.onFit,
-  });
-  const center = h('div', { class: 'topbar__center' }, [tools.el, fit]);
-
   // Right: history, recipe drawer, copy, export.
   const undo = createButton({
     label: 'Undo',
@@ -154,13 +126,11 @@ export function createTopBar(store: Store, handlers: TopBarHandlers): HTMLElemen
     }
     syncWidth();
     extension.textContent = `.${extensionFor(state.recipe.output.format)}`;
-    tools.set(state.tool);
     undo.disabled = !state.history.canUndo;
     redo.disabled = !state.history.canRedo;
     setButtonLabel(open, hasImage ? 'Replace' : 'Open');
     open.title = hasImage ? 'Replace the main screenshot (Ctrl+O)' : 'Open a screenshot (Ctrl+O)';
     clear.disabled = !hasImage;
-    fit.disabled = !hasImage;
     copy.disabled = !hasImage;
     exportButton.disabled = !hasImage;
     setButtonLabel(exportButton, exportButtonLabel(state.recipe.output.format));
@@ -169,5 +139,5 @@ export function createTopBar(store: Store, handlers: TopBarHandlers): HTMLElemen
 
   store.subscribe(update);
   update();
-  return h('header', { class: 'topbar' }, [left, center, right]);
+  return h('header', { class: 'topbar' }, [left, right]);
 }

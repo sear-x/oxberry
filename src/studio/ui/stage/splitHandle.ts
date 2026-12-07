@@ -3,6 +3,7 @@ import { setLayout } from '../../state/actions';
 import { currentLayout, type Store, type StudioState } from '../../state/store';
 import { layoutToStage } from '../../state/viewport';
 import { h, trackDrag } from '../dom';
+import { setInteracting } from './interaction';
 
 /**
  * The Before / After divider as something you can grab on the stage: a line
@@ -55,7 +56,7 @@ export class SplitHandle {
     const startSplit = this.store.state.recipe.layout.split;
 
     this.store.beginGesture();
-    this.stageEl.dataset.dragging = 'true';
+    setInteracting(this.store, this.stageEl, true);
     this.el.dataset.active = 'true';
     trackDrag(start, this.el, {
       onMove: (dx) => {
@@ -67,7 +68,7 @@ export class SplitHandle {
         if (split !== state.recipe.layout.split) setLayout(this.store, { split });
       },
       onEnd: () => {
-        this.stageEl.dataset.dragging = 'false';
+        setInteracting(this.store, this.stageEl, false);
         this.el.dataset.active = 'false';
         this.store.endGesture();
       },

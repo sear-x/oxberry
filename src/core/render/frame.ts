@@ -1,4 +1,4 @@
-import type { Chrome } from '../frame/chrome';
+import { isWindowBar, type Chrome } from '../frame/chrome';
 import type { Rect } from '../geometry';
 import type { FrameSettings } from '../recipe/schema';
 import { clearShadow, roundedRectPath } from './paths';
@@ -63,6 +63,8 @@ interface BarTheme {
   dot: string;
   field: string;
   text: string;
+  /** The minimize, maximize and close marks of a Windows title bar. */
+  glyph: string;
 }
 
 const BAR_THEMES: Readonly<Record<'dark' | 'light', BarTheme>> = {
@@ -72,6 +74,7 @@ const BAR_THEMES: Readonly<Record<'dark' | 'light', BarTheme>> = {
     dot: 'rgba(255, 255, 255, 0.17)',
     field: 'rgba(255, 255, 255, 0.07)',
     text: 'rgba(236, 238, 242, 0.74)',
+    glyph: 'rgba(236, 238, 242, 0.82)',
   },
   light: {
     bar: '#f0f1f3',
@@ -79,6 +82,7 @@ const BAR_THEMES: Readonly<Record<'dark' | 'light', BarTheme>> = {
     dot: 'rgba(0, 0, 0, 0.15)',
     field: 'rgba(0, 0, 0, 0.06)',
     text: 'rgba(22, 24, 30, 0.66)',
+    glyph: 'rgba(22, 24, 30, 0.78)',
   },
 };
 
@@ -94,6 +98,16 @@ const BAR = {
   fieldShare: 0.5,
   fieldFont: 0.3,
   fieldPad: 0.5,
+} as const;
+
+/**
+ * Proportions of the Windows 11 caption buttons, as multiples of the bar
+ * height: three wide cells at the right edge, each with a small thin glyph.
+ */
+const CAPTION = {
+  cellWidth: 1.45,
+  glyph: 0.3,
+  stroke: 0.034,
 } as const;
 
 /** Proportions of a phone bezel, as multiples of the screen width. */
@@ -134,10 +148,46 @@ function dots(ctx: Canvas2DLike, barH: number, colours: readonly string[]): numb
   return barH * (BAR.dotFirst + BAR.dotSpacing * (colours.length - 1) + BAR.dotRadius + 0.5);
 }
 
-/** The bar across the top of a macOS or browser window, `width` x `barH` pixels at the card's origin. */
+/**
+ * The three caption marks of a Windows 11 window, right-aligned: a minimize
+ * line, a maximize square and a close cross. Thin strokes in one quiet colour,
+ * with no button backgrounds, the way an idle window shows them.
+ */
+function captionGlyphs(ctx: Canvas2DLike, theme: BarTheme, width: number, barH: number, scale: number): void {
+  const cell = barH * CAPTION.cellWidth;
+  if (width < cell * 4) return; // Too narrow a window to carry them cleanly.
+  const half = (barH * CAPTION.glyph) / 2;
+  const cy = barH / 2;
+  const centre = (fromRight: number) => width - cell * (fromRight + 0.5);
+
+  ctx.lineWidth = Math.max(scale, barH * CAPTION.stroke);
+  ctx.lineCap = 'butt';
+  ctx.lineJoin = 'miter';
+  ctx.strokeStyle = theme.glyph;
+
+  const close = centre(0);
+  ctx.beginPath();
+  ctx.moveTo(close - half, cy - half);
+  ctx.lineTo(close + half, cy + half);
+  ctx.moveTo(close + half, cy - half);
+  ctx.lineTo(close - half, cy + half);
+  ctx.stroke();
+
+  const maximize = centre(1);
+  roundedRectPath(ctx, { x: maximize - half, y: cy - half, w: half * 2, h: half * 2 }, half * 0.3);
+  ctx.stroke();
+
+  const minimize = centre(2);
+  ctx.beginPath();
+  ctx.moveTo(minimize - half, cy);
+  ctx.lineTo(minimize + half, cy);
+  ctx.stroke();
+}
+
+/** The bar across the top of a macOS, Windows or browser window, `width` x `barH` pixels at the card's origin. */
 function paintBar(
   ctx: Canvas2DLike,
-  kind: 'macos' | 'browser',
+  kind: 'macos' | 'windows' | 'browser',
   theme: BarTheme,
   width: number,
   barH: number,
@@ -149,6 +199,8 @@ function paintBar(
 
   if (kind === 'macos') {
     dots(ctx, barH, TRAFFIC_LIGHTS);
+  } else if (kind === 'windows') {
+    captionGlyphs(ctx, theme, width, barH, scale);
   } else {
     const clear = dots(ctx, barH, [theme.dot, theme.dot, theme.dot]);
     const fieldW = Math.min(width * BAR.fieldShare, width - clear * 2);
@@ -193,7 +245,7 @@ export function buildCard(
   env: RenderEnv,
   decorate?: (ctx: Canvas2DLike) => void,
 ): ScratchSurface {
-  const baked = chrome.kind === 'macos' || chrome.kind === 'browser' || chrome.kind === 'phone';
+  const baked = isWindowBar(chrome.kind) || chrome.kind === 'phone';
   const left = baked ? chrome.left * scale : 0;
   const top = baked ? chrome.top * scale : 0;
   const width = screenW + (baked ? (chrome.left + chrome.right) * scale : 0);
@@ -222,7 +274,7 @@ export function buildCard(
   ctx.drawImage(source.image, 0, 0, source.width, source.height, 0, 0, screenW, screenH);
   decorate?.(ctx);
   ctx.translate(-left, -top);
-  if (chrome.kind === 'macos' || chrome.kind === 'browser') {
+  if (isWindowBar(chrome.kind)) {
     paintBar(ctx, chrome.kind, barThemeFor(source, env), width, top, scale, frame.url ?? '');
   }
   ctx.restore();

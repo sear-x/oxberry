@@ -22,7 +22,7 @@ import { createSegmented } from '../controls/segmented';
 import { createSlider } from '../controls/slider';
 import { h } from '../dom';
 import { icon, type IconName } from '../icons';
-import { createRow, createSection } from './section';
+import { createRow, createSection, revealRow } from './section';
 
 /** The shared annotation palette: it reads on light and dark screenshots alike. */
 const COLORS: readonly { hex: string; label: string }[] = NOTE_PALETTE.map((entry) => ({
@@ -185,10 +185,12 @@ export function createAnnotationSection(store: Store): HTMLElement {
   const styleTitle = h('p', { class: 'item-detail__title' });
   const style = h('div', { class: 'item-detail' }, [styleTitle, textRow, pillRow, colors, size.el, dim.el]);
 
-  const section = createSection('Annotations', [hint, list, style]);
+  const section = createSection('Annotations', [hint, list, style], { startCollapsed: true });
 
   const rows = new Map<string, { row: HTMLElement; name: HTMLElement; coords: HTMLElement; dot: HTMLElement }>();
   let signature = '';
+  let revealedId: string | null = null;
+  let shownCount = 0;
 
   const rebuild = (notes: readonly Annotation[]) => {
     rows.clear();
@@ -253,6 +255,18 @@ export function createAnnotationSection(store: Store): HTMLElement {
     list.hidden = notes.length === 0;
     style.hidden = notes.length === 0 && !placing;
     section.meta.textContent = notes.length > 0 ? String(notes.length) : '';
+
+    // The section starts folded. It opens by itself when an annotation is
+    // added or picked, and only then, so folding it by hand sticks while you work.
+    const selectedId = selected?.id ?? null;
+    if (notes.length > shownCount || (selectedId !== null && selectedId !== revealedId)) section.expand();
+    shownCount = notes.length;
+
+    // An annotation picked on the stage may be scrolled out of the bounded list.
+    if (selectedId !== revealedId) {
+      revealedId = selectedId;
+      if (selectedId) revealRow(rows.get(selectedId)?.row);
+    }
 
     // Which controls apply: those of the selected annotation, else of the tool in hand.
     const kind = selected?.kind ?? (state.tool === 'text' || state.tool === 'spotlight' ? state.tool : null);

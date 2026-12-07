@@ -19,6 +19,7 @@ import { createEmptyState, type EmptyStateHandlers } from './emptyState';
 import { createReadoutPill } from './readoutPill';
 import { SecondarySlot, slotReserve } from './secondarySlot';
 import { SplitHandle } from './splitHandle';
+import { createToolDock } from './toolDock';
 
 export interface StageHandlers extends EmptyStateHandlers {
   /** Opens the file picker for the second image of a multi-shot layout. */
@@ -32,8 +33,8 @@ const CHECKER_DARK = '#1f2227';
 /**
  * The centre stage: a HiDPI canvas that shows the finished composition with
  * pan and zoom, plus the editing overlays (blur boxes, pins and arrows, the
- * Before / After divider, the empty second-image slot), the empty state and
- * the readout pill.
+ * Before / After divider, the empty second-image slot), the empty state, the
+ * tool dock and the readout pill.
  */
 export class Stage {
   readonly el: HTMLElement;
@@ -70,7 +71,9 @@ export class Stage {
       onZoomIn: () => this.zoomBy(ZOOM_STEP),
       onZoomOut: () => this.zoomBy(1 / ZOOM_STEP),
       onZoomReset: () => this.setView(zoomTo(this.store.state.view, 1, this.size)),
+      onFit: () => this.fit(),
     });
+    const dock = createToolDock(store);
     const dropHint = h('div', { class: 'stage__drop', text: 'Drop to load' });
     this.el.append(
       this.canvas,
@@ -79,13 +82,16 @@ export class Stage {
       this.notes.el,
       this.slot.el,
       this.empty,
+      dock,
       pill,
       dropHint,
     );
 
-    // The pill is a control surface: interacting with it must not pan or draw.
-    pill.addEventListener('pointerdown', (event) => event.stopPropagation());
-    pill.addEventListener('wheel', (event) => event.stopPropagation());
+    // The dock and the pill are control surfaces: using them must not pan or draw.
+    for (const surface of [dock, pill]) {
+      surface.addEventListener('pointerdown', (event) => event.stopPropagation());
+      surface.addEventListener('wheel', (event) => event.stopPropagation());
+    }
 
     this.el.addEventListener('pointerdown', (event) => this.onPointerDown(event));
     this.el.addEventListener('wheel', (event) => this.onWheel(event), { passive: false });
@@ -194,7 +200,15 @@ export class Stage {
     // Zoomed in past the export scale, the shot is rendered again at screen
     // density so it stays sharp instead of being stretched.
     const previewScale = pickPreviewScale(view.zoom * dpr, state.recipe.output.scale, this.viewedCanvas ?? this.size);
-    const frame = this.compositor.renderPreview(state.recipe, state.image, state.secondaryImage, previewScale);
+    // While something is dragged the compositor may show a faster preview;
+    // the frame drawn on release is the exact one.
+    const frame = this.compositor.renderPreview(
+      state.recipe,
+      state.image,
+      state.secondaryImage,
+      previewScale,
+      state.interacting,
+    );
     const layout = frame.layout;
 
     // Snap to device pixels so the artwork edge stays crisp at any zoom.

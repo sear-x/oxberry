@@ -17,8 +17,12 @@ export const ZOOM_MIN = 0.05;
 export const ZOOM_MAX = 16;
 export const ZOOM_STEP = 1.25;
 
-/** Space kept free around the artwork so shadows breathe and the readout pill stays clear. */
-export const FIT_INSETS = { top: 48, right: 56, bottom: 76, left: 56 };
+/**
+ * Space kept free around the artwork so shadows breathe and the floating
+ * controls stay clear: the tool dock on the left, the readout pill below.
+ * Left and right match so the fitted artwork stays centred on the stage.
+ */
+export const FIT_INSETS = { top: 48, right: 72, bottom: 76, left: 72 };
 
 export const INITIAL_VIEW: ViewState = { zoom: 1, panX: 0, panY: 0, fitted: true };
 

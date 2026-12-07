@@ -245,3 +245,18 @@ export const INK_LIGHT = '#ffffff';
 export function contrastInk(hex: string): string {
   return luminance(hex) > 0.45 ? INK_DARK : INK_LIGHT;
 }
+
+/** Below this a text colour disappears into a dark backing; above the other, into a light one. */
+const UNREADABLE = { onDark: 0.12, onLight: 0.55 } as const;
+
+/**
+ * The colour a text label should be written in on its backing: its own colour
+ * when that reads, else the ink that contrasts with the backing. Dark text on
+ * a dark pill (or white on a light one) would be invisible. Bare text keeps
+ * its colour: what is behind it is the screenshot, which only the eye can judge.
+ */
+export function readableTextColor(color: string, pill: 'dark' | 'light' | null | undefined): string {
+  if (pill === 'dark') return luminance(color) < UNREADABLE.onDark ? INK_LIGHT : color;
+  if (pill === 'light') return luminance(color) > UNREADABLE.onLight ? INK_DARK : color;
+  return color;
+}

@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "name": "preview",
+  "source": { "name": "sample-shot.svg", "width": 1440, "height": 900 },
+  "secondary": null,
+  "layout": { "kind": "single", "gap": 48, "phoneScale": 80, "split": 50 },
+  "frame": { "aspect": "auto", "padding": 96, "radius": 14, "shadow": 60, "style": "browser", "url": "relay.example.com/deploy" },
+  "backdrop": { "kind": "preset", "id": "midnight-aurora", "grain": 0 },
+  "blurs": [
+    { "id": "blur-1", "x": 334, "y": 270, "w": 330, "h": 27, "strength": 12 },
+    { "id": "blur-2", "x": 334, "y": 358, "w": 300, "h": 27, "strength": 12, "mode": "pixelate" },
+    { "id": "blur-3", "x": 468, "y": 689, "w": 388, "h": 21, "strength": 12, "mode": "solid" },
+    { "id": "blur-4", "x": 497, "y": 717, "w": 280, "h": 21, "strength": 12, "mode": "solid" }
+  ],
+  "annotations": [
+    { "id": "note-1", "kind": "text", "x": 700, "y": 196, "text": "Secrets hidden", "color": "#ffffff", "pill": "dark" },
+    { "id": "note-2", "kind": "callout", "x": 1158, "y": 105, "color": "#3b82f6" },
+    { "id": "note-3", "kind": "arrow", "x1": 1130, "y1": 300, "x2": 1268, "y2": 318, "color": "#ff4d4f" },
+    { "id": "note-4", "kind": "callout", "x": 296, "y": 636, "color": "#10b981" }
+  ],
+  "annotationStyle": { "color": "#3b82f6", "size": 16 },
+  "output": { "format": "webp", "scale": 1 }
+}

@@ -4,9 +4,10 @@ import { BLUR_PASSES, boxBlurRGBA } from '../blur/boxBlur';
 import { pixelateRGBA, pixelBlockForStrength } from '../blur/pixelate';
 import { blurRadiusForStrength, expandWithinSource, intersectWithSource } from '../blur/geometry';
 import type { Rect, Size } from '../geometry';
+import { blurSpace, blurVisibleSpan, spaceRectToLayout } from '../layout/cardSpace';
 import { contentRectToBox, coverCrop, coverFit } from '../layout/fitCover';
 import { computeLayout, type Layout } from '../layout/layout';
-import type { Backdrop, BlurMode, BlurRegion, OxberryRecipe } from '../recipe/schema';
+import { BLUR_TARGETS, type Backdrop, type BlurMode, type BlurRegion, type OxberryRecipe } from '../recipe/schema';
 import { drawAnnotations } from './annotations';
 import { buildCard, drawCardWithShadow, paintGlassRim, shadowLayers } from './frame';
 import { roundedRectPath } from './paths';
@@ -224,26 +225,22 @@ export function layoutForRecipe(
 }
 
 /**
- * Draws a complete recipe onto `ctx`: backdrop and grain, the screenshot
- * card(s) with their frame and shadow, the spotlight dim, then annotations. The target canvas must already be
- * `layout.output` pixels in size (call layoutForRecipe first to size it).
- * Returns the layout that was used.
+ * The first stage of a render: backdrop and grain, then the screenshot card(s)
+ * with their frame, shadow and redactions. Everything except the spotlight dim
+ * and the annotations (see renderMarks). The target canvas must already be
+ * `layout.output` pixels in size.
  *
- * `secondary` is the second screenshot of a multi-shot layout. Without it the
- * recipe renders as a single shot, whatever its layout says, and blur boxes
- * that target the second screenshot are skipped.
- *
- * `scale` overrides the recipe's output scale (see layoutForRecipe).
- *
- * The same inputs always produce the same pixels on a given canvas backend.
+ * With `redactions` off the cards are drawn bare. The studio uses that as a
+ * clean plate under paintRedactionsOver while a box is being dragged.
  */
-export function renderRecipe(
+export function renderBase(
   ctx: Canvas2DLike,
   source: RenderSource,
   recipe: OxberryRecipe,
   env: RenderEnv,
   secondary: RenderSource | null = null,
   scale: number = recipe.output.scale,
+  redactions = true,
 ): Layout {
   const layout = layoutForRecipe(recipe, source, secondary, scale);
   const { width, height } = layout.output;
@@ -252,8 +249,9 @@ export function renderRecipe(
   ctx.clearRect(0, 0, width, height);
   paintBackdrop(ctx, recipe.backdrop, width, height, env);
 
-  const primaryBlurs = recipe.blurs.filter((region) => !isSecondaryBlur(region));
-  const secondaryBlurs = recipe.blurs.filter(isSecondaryBlur);
+  const blurs = redactions ? recipe.blurs : [];
+  const primaryBlurs = blurs.filter((region) => !isSecondaryBlur(region));
+  const secondaryBlurs = blurs.filter(isSecondaryBlur);
   const shadows = shadowLayers(recipe.frame.shadow, scale);
 
   /** Where a card goes: the screenshot itself inside a glass rim, else the whole window. */
@@ -307,8 +305,91 @@ export function renderRecipe(
     drawCardWithShadow(ctx, phone, phoneAt.x * scale, phoneAt.y * scale, shadows);
   }
   ctx.restore();
+  return layout;
+}
 
+/**
+ * The second stage of a render, drawn over a finished base: the spotlight dim,
+ * then the annotations. `layout` is the one renderBase returned.
+ */
+export function renderMarks(ctx: Canvas2DLike, recipe: OxberryRecipe, layout: Layout, env: RenderEnv): void {
   drawSpotlights(ctx, recipe, layout, env);
   drawAnnotations(ctx, recipe, layout);
+}
+
+/**
+ * Draws every redaction box straight onto a finished composition instead of
+ * into its card. A fast stand-in for a full render while a box is being
+ * dragged: the boxes land in the same place and are held inside their
+ * screenshot (and on their own side of a Before / After divider), but the
+ * result is a preview, not the export. Edges can differ from the real render
+ * by a fraction of a pixel, and a box under a Before / After divider line is
+ * drawn over the line.
+ */
+export function paintRedactionsOver(
+  ctx: Canvas2DLike,
+  source: RenderSource,
+  secondary: RenderSource | null,
+  recipe: OxberryRecipe,
+  layout: Layout,
+  env: RenderEnv,
+): void {
+  const scale = layout.scale;
+  for (const target of BLUR_TARGETS) {
+    const image = target === 'secondary' ? secondary : source;
+    const space = blurSpace(layout, target);
+    if (!image || !space) continue;
+    const regions = recipe.blurs.filter((region) => (region.target ?? 'primary') === target);
+    if (regions.length === 0) continue;
+
+    // A phone-card box is held inside the phone; every other box inside the main screenshot.
+    const phone = target === 'secondary' && layout.kind === 'desktop-phone' ? layout.secondary : null;
+    const card = phone ?? layout.image;
+    const radius = phone ? layout.secondaryRadius : layout.radius;
+    const span = blurVisibleSpan(layout, target);
+
+    ctx.save();
+    roundedRectPath(ctx, { x: card.x * scale, y: card.y * scale, w: card.w * scale, h: card.h * scale }, radius * scale);
+    ctx.clip();
+    if (span) {
+      roundedRectPath(ctx, { x: span.from * scale, y: card.y * scale, w: (span.to - span.from) * scale, h: card.h * scale }, 0);
+      ctx.clip();
+    }
+    for (const region of regions) {
+      const box = intersectWithSource(region, image);
+      if (!box) continue;
+      const at = spaceRectToLayout(box, space);
+      const dest = { x: at.x * scale, y: at.y * scale, w: at.w * scale, h: at.h * scale };
+      drawRedaction(ctx, image, target === 'secondary' ? 's' : 'p', region, box, dest, env);
+    }
+    ctx.restore();
+  }
+}
+
+/**
+ * Draws a complete recipe onto `ctx`: backdrop and grain, the screenshot
+ * card(s) with their frame and shadow, the spotlight dim, then annotations
+ * (renderBase, then renderMarks). The target canvas must already be
+ * `layout.output` pixels in size (call layoutForRecipe first to size it).
+ * Returns the layout that was used.
+ *
+ * `secondary` is the second screenshot of a multi-shot layout. Without it the
+ * recipe renders as a single shot, whatever its layout says, and blur boxes
+ * that target the second screenshot are skipped.
+ *
+ * `scale` overrides the recipe's output scale (see layoutForRecipe).
+ *
+ * The same inputs always produce the same pixels on a given canvas backend.
+ */
+export function renderRecipe(
+  ctx: Canvas2DLike,
+  source: RenderSource,
+  recipe: OxberryRecipe,
+  env: RenderEnv,
+  secondary: RenderSource | null = null,
+  scale: number = recipe.output.scale,
+): Layout {
+  const layout = renderBase(ctx, source, recipe, env, secondary, scale);
+  renderMarks(ctx, recipe, layout, env);
   return layout;
 }

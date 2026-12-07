@@ -54,6 +54,8 @@ export interface StudioState {
   /** Space bar held: dragging pans regardless of the active tool. */
   panMode: boolean;
   showGrid: boolean;
+  /** True while a drag is editing the shot. The stage may then show a faster, slightly rougher preview. */
+  interacting: boolean;
   drawerOpen: boolean;
   estimate: SizeEstimate;
   /** Strength given to the next new blur box (remembers the last one you set). */
@@ -91,13 +93,14 @@ export function createInitialState(): StudioState {
     view: INITIAL_VIEW,
     panMode: false,
     showGrid: true,
+    interacting: false,
     drawerOpen: false,
     estimate: { bytes: null, stale: false },
     lastBlurStrength: DEFAULT_BLUR_STRENGTH,
     lastBlurMode: 'blur',
     // New annotations start in the palette's blue; older recipes keep their own default.
     lastNoteStyle: { color: NEW_NOTE_COLOR, size: DEFAULT_ANNOTATION_STYLE.size },
-    lastTextPill: 'dark',
+    lastTextPill: null,
     history: { canUndo: false, canRedo: false },
   };
 }

@@ -22,6 +22,7 @@ import { addBlur, setBlurRect } from '../../state/actions';
 import { currentLayout, type Store, type StudioState } from '../../state/store';
 import { layoutToStage } from '../../state/viewport';
 import { h, trackDrag } from '../dom';
+import { setInteracting } from './interaction';
 import { cssPixelsPerSpacePixel, pointerToLayout } from './pointer';
 
 /** Below this on-screen size a box shows corner handles only. */
@@ -194,7 +195,7 @@ export class BlurOverlay {
   }
 
   private setDragging(on: boolean): void {
-    this.stageEl.dataset.dragging = String(on);
+    setInteracting(this.store, this.stageEl, on);
   }
 
   /** A layout point in pixels of the image `space` belongs to, held inside that image. */

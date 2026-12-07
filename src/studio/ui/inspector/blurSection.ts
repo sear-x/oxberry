@@ -6,7 +6,7 @@ import { createSegmented } from '../controls/segmented';
 import { createSlider } from '../controls/slider';
 import { h } from '../dom';
 import { icon } from '../icons';
-import { createSection } from './section';
+import { createSection, revealRow } from './section';
 
 const MODES: readonly { value: BlurMode; label: string; title: string; name: string; note: string }[] = [
   {
@@ -91,10 +91,12 @@ export function createBlurSection(store: Store): HTMLElement {
   const note = h('p', { class: 'insp-note' });
   const detail = h('div', { class: 'item-detail' }, [h('div', { class: 'field' }, [mode.el]), strength.el, xywh, note]);
 
-  const section = createSection('Privacy Blur', [hint, list, detail]);
+  const section = createSection('Privacy Blur', [hint, list, detail], { startCollapsed: true });
 
   const rows = new Map<string, { row: HTMLElement; dims: HTMLElement; name: HTMLElement }>();
   let signature = '';
+  let revealedId: string | null = null;
+  let shownCount = 0;
 
   const rebuild = (blurs: readonly BlurRegion[], secondName: string) => {
     rows.clear();
@@ -151,6 +153,17 @@ export function createBlurSection(store: Store): HTMLElement {
     list.hidden = blurs.length === 0;
     detail.hidden = selected === null;
     section.meta.textContent = blurs.length > 0 ? String(blurs.length) : '';
+
+    // The section starts folded. It opens by itself when a box is drawn or
+    // picked, and only then, so folding it by hand sticks while you work.
+    if (blurs.length > shownCount || (selectedId !== null && selectedId !== revealedId)) section.expand();
+    shownCount = blurs.length;
+
+    // A box picked on the stage may be scrolled out of the bounded list.
+    if (selectedId !== revealedId) {
+      revealedId = selectedId;
+      if (selectedId) revealRow(rows.get(selectedId)?.row);
+    }
 
     if (selected) {
       const how = modeOf(selected);

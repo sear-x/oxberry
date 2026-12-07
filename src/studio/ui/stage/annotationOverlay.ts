@@ -34,6 +34,7 @@ import {
 import { currentLayout, type Store, type StudioState } from '../../state/store';
 import { layoutToStage } from '../../state/viewport';
 import { h, trackDrag } from '../dom';
+import { setInteracting } from './interaction';
 import { cssPixelsPerSourcePixel, isInsideBounds, pointerToSource } from './pointer';
 
 /** Smallest on-screen hit target, so tiny pins and thin arrows stay easy to grab. */
@@ -41,6 +42,15 @@ const MIN_PIN_PX = 18;
 const MIN_ARROW_PX = 14;
 /** What a new label says until it is typed over. */
 const NEW_LABEL_TEXT = 'Label';
+/** Backing of the inline text field, matching the label's own. */
+const EDITOR_FILL = { dark: 'rgba(17, 18, 22, 0.96)', light: 'rgba(255, 255, 255, 0.97)' } as const;
+
+/** The annotation size whose label is `height` main-screenshot pixels tall. */
+function labelSizeForHeight(height: number): number {
+  const perSize = LABEL.fontPerSize * (LABEL.lineHeight + LABEL.padY * 2);
+  const { min, max } = LIMITS.annotationSize;
+  return Math.min(max, Math.max(min, Math.round(height / perSize)));
+}
 
 type ArrowHandle = 'tail' | 'head' | 'bend';
 
@@ -173,6 +183,11 @@ export class AnnotationOverlay {
             this.editor.style.fontSize = `${fontPx}px`;
             this.editor.style.padding = `0 ${box.padX}px`;
             this.editor.style.borderRadius = `${box.radius}px`;
+            // The field covers the painted label, so it wears the same colours.
+            // Bare text has no backing, so its field has none either.
+            const ink = resolveNoteStyle(note, state.recipe.annotationStyle).color;
+            this.editor.style.color = ink;
+            this.editor.style.background = note.pill ? EDITOR_FILL[note.pill] : 'transparent';
           }
           break;
         }
@@ -192,25 +207,47 @@ export class AnnotationOverlay {
   }
 
   /**
-   * Text tool: a click drops a label and opens it for typing straight away.
-   * Dropping it and typing its text is one undo step.
+   * Text tool. A click drops a label at the remembered size; a drag draws the
+   * box the label should fill, which sets its corner and its text size. Either
+   * way the label then opens for typing, and placing it and typing its text is
+   * one undo step.
    */
   beginText(start: PointerEvent): void {
     const layout = currentLayout(this.store.state);
     if (!layout) return;
-    const point = pointerToSource(start, this.stageEl, this.store.state.view, layout);
-    if (!isInsideBounds(point, annotationBounds(layout))) {
+    const origin = pointerToSource(start, this.stageEl, this.store.state.view, layout);
+    if (!isInsideBounds(origin, annotationBounds(layout))) {
       this.store.set({ selection: null });
       return;
     }
+    let id: string | null = null;
+
     this.store.beginGesture();
-    const id = addText(this.store, point, NEW_LABEL_TEXT);
-    if (!id) {
-      this.store.endGesture();
-      return;
-    }
-    // The click itself would steal focus from the field, so open it afterwards.
-    window.setTimeout(() => this.startEdit(id, true), 0);
+    this.setDragging(true);
+    trackDrag(start, this.stageEl, {
+      onMove: (_dx, _dy, event) => {
+        const live = currentLayout(this.store.state);
+        if (!live) return;
+        const box = rectFromPoints(origin, pointerToSource(event, this.stageEl, this.store.state.view, live));
+        const size = labelSizeForHeight(box.h);
+        if (id === null) {
+          id = addText(this.store, box, NEW_LABEL_TEXT, size);
+        } else {
+          const current = this.find(id);
+          if (current?.kind === 'text') setAnnotation(this.store, { ...current, x: box.x, y: box.y, size });
+        }
+      },
+      onEnd: () => {
+        this.setDragging(false);
+        const placed = id ?? addText(this.store, origin, NEW_LABEL_TEXT);
+        if (!placed) {
+          this.store.endGesture();
+          return;
+        }
+        // The release itself would steal focus from the field, so open it afterwards.
+        window.setTimeout(() => this.startEdit(placed, true), 0);
+      },
+    });
   }
 
   /** Arrow tool: drag from where the arrow starts to what it points at. */
@@ -474,7 +511,7 @@ export class AnnotationOverlay {
   }
 
   private setDragging(on: boolean): void {
-    this.stageEl.dataset.dragging = String(on);
+    setInteracting(this.store, this.stageEl, on);
   }
 }
 

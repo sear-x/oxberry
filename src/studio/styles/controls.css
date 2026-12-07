@@ -13,9 +13,9 @@
   white-space: nowrap;
   color: var(--text-2);
   transition:
-    background-color 0.12s ease,
-    color 0.12s ease,
-    border-color 0.12s ease;
+    background-color var(--dur) var(--ease),
+    color var(--dur) var(--ease),
+    border-color var(--dur) var(--ease);
 }
 
 .btn:hover:not(:disabled) {
@@ -98,54 +98,74 @@
   padding: 0 4px;
 }
 
+/*
+ * Five options do not fit one row of the inspector, so they sit on two:
+ * three on top, two below, every option the full width of its share.
+ */
+.segmented[data-columns='5'] {
+  grid-auto-flow: row;
+  grid-template-columns: repeat(6, 1fr);
+}
+
+.segmented[data-columns='5'] .segmented__option {
+  grid-column: span 2;
+}
+
+.segmented[data-columns='5'] .segmented__option:nth-child(n + 4) {
+  grid-column: span 3;
+}
+
 .segmented__option {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
+  min-width: 0;
   height: 24px;
-  padding: 0 9px;
+  padding: 0 8px;
   border-radius: var(--radius-sm);
   font-size: 12.5px;
   font-weight: 500;
   white-space: nowrap;
   color: var(--text-2);
   transition:
-    background-color 0.12s ease,
-    color 0.12s ease;
+    background-color var(--dur) var(--ease),
+    color var(--dur) var(--ease);
+}
+
+.segmented__option svg {
+  flex: none;
 }
 
 .segmented__option:hover {
   color: var(--text);
 }
 
+/* The chosen option is a raised pill, lighter than the track it sits in. */
 .segmented__option[aria-pressed='true'] {
   background: var(--hover);
   color: var(--text);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.04);
-}
-
-/* The active tool is one of the few places the accent is allowed. */
-.segmented--tools .segmented__option[aria-pressed='true'] svg {
-  color: var(--accent);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.07),
+    0 1px 2px rgba(0, 0, 0, 0.3);
 }
 
 /* ---------- Field rows and sliders ---------- */
 
 .field {
   display: grid;
-  gap: 7px;
+  gap: 8px;
 }
 
 .field + .field {
-  margin-top: 13px;
+  margin-top: 16px;
 }
 
 .field__head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 22px;
+  min-height: 24px;
 }
 
 .field__label {
@@ -160,8 +180,8 @@
 }
 
 .num-input {
-  width: 46px;
-  height: 22px;
+  width: 48px;
+  height: 24px;
   padding: 0 6px;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
@@ -195,7 +215,14 @@
 .slider::-webkit-slider-runnable-track {
   height: 4px;
   border-radius: 2px;
-  background: linear-gradient(to right, var(--text-2) var(--fill), var(--hover) var(--fill));
+  background: linear-gradient(to right, var(--track-fill, var(--text-2)) var(--fill), var(--hover) var(--fill));
+}
+
+/* The filled part brightens while the slider is in hand. */
+.slider:hover,
+.slider:active,
+.slider:focus-visible {
+  --track-fill: var(--text);
 }
 
 .slider::-moz-range-track {
@@ -207,9 +234,10 @@
 .slider::-moz-range-progress {
   height: 4px;
   border-radius: 2px;
-  background: var(--text-2);
+  background: var(--track-fill, var(--text-2));
 }
 
+/* The thumb cuts a ring out of the track so it reads as sitting on it. */
 .slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   width: 12px;
@@ -219,6 +247,11 @@
   border-radius: 50%;
   background: var(--text);
   box-shadow: 0 0 0 3px var(--panel);
+  transition: transform var(--dur) var(--ease);
+}
+
+.slider:active::-webkit-slider-thumb {
+  transform: scale(1.15);
 }
 
 .slider::-moz-range-thumb {
@@ -276,13 +309,13 @@
 .toast {
   position: absolute;
   left: 50%;
-  top: 14px;
+  top: 16px;
   z-index: 30;
   display: flex;
   align-items: center;
   gap: 8px;
   max-width: min(520px, calc(100% - 32px));
-  padding: 7px 12px;
+  padding: 8px 12px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: rgba(19, 21, 25, 0.96);
@@ -292,8 +325,8 @@
   transform: translate(-50%, -6px);
   pointer-events: none;
   transition:
-    opacity 0.16s ease,
-    transform 0.16s ease;
+    opacity var(--dur-enter) var(--ease),
+    transform var(--dur-enter) var(--ease);
 }
 
 .toast[data-visible='true'] {

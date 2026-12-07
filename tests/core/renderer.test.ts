@@ -6,7 +6,10 @@ import {
   exportFileName,
   formatBytes,
   linearGradientLine,
+  paintRedactionsOver,
   recipeFileName,
+  renderBase,
+  renderMarks,
   renderRecipe,
   sanitizeFileName,
   shadowLayers,
@@ -627,6 +630,72 @@ describe('renderRecipe: per-annotation style and render scale', () => {
   });
 });
 
+describe('render stages', () => {
+  const recipe = recipeWith({
+    blurs: [{ id: 'blur-1', x: 100, y: 200, w: 300, h: 40, strength: 10 }],
+    annotations: [
+      { id: 'note-1', kind: 'spotlight', x: 10, y: 10, w: 200, h: 100 },
+      { id: 'note-2', kind: 'callout', x: 500, y: 300 },
+    ],
+    output: { format: 'png', scale: 2 },
+  });
+
+  it('renderBase then renderMarks makes exactly the calls of renderRecipe', () => {
+    const whole = setup();
+    renderRecipe(whole.ctx, whole.source, recipe, whole.env);
+
+    const staged = setup();
+    const layout = renderBase(staged.ctx, staged.source, recipe, staged.env);
+    const baseCalls = staged.log.length;
+    renderMarks(staged.ctx, recipe, layout, staged.env);
+
+    // Compared as text: gradients carry functions, which are never equal to each other.
+    expect(JSON.stringify(staged.log)).toBe(JSON.stringify(whole.log));
+    // The base holds no annotation work: that is what makes it cacheable.
+    expect(baseCalls).toBeLessThan(staged.log.length);
+    expect(staged.log.slice(0, baseCalls).some((c) => c.method === 'arc')).toBe(false);
+  });
+
+  it('draws a clean plate without redactions, then the boxes over it in the same place', () => {
+    const { ctx, source, env, log, scratches } = setup();
+    const layout = renderBase(ctx, source, recipe, env, null, 2, false);
+    // Only the card: no patch was made and nothing was read back for a blur.
+    expect(scratches).toHaveLength(1);
+    expect(log.filter((c) => c.surface === 'scratch-0' && c.method === 'drawImage')).toHaveLength(1);
+
+    const before = log.length;
+    paintRedactionsOver(ctx, source, null, recipe, layout, env);
+    const over = log.slice(before).filter((c) => c.surface === 'main');
+    // Clipped to the screenshot, then the patch lands where the baked box would be:
+    // (padding 64 + box) x 2.
+    expect(over.map((c) => c.method)).toContain('clip');
+    const draw = over.find((c) => c.method === 'drawImage');
+    expect(draw?.args.slice(0, 9)).toEqual([scratches[1]?.surface.canvas, 30, 30, 300, 40, 328, 528, 600, 80]);
+  });
+
+  it('keeps each preview box on its own side of a Before / After divider', () => {
+    const { ctx, source, env, log } = setup();
+    const second = { image: { name: 'after' }, width: 1000, height: 600 };
+    const split = recipeWith({
+      layout: { kind: 'before-after', gap: 48, phoneScale: 80, split: 40 },
+      blurs: [
+        { id: 'blur-1', x: 300, y: 100, w: 300, h: 40, strength: 10, mode: 'solid' },
+        { id: 'blur-2', x: 300, y: 300, w: 300, h: 40, strength: 10, mode: 'solid', target: 'secondary' },
+      ],
+    });
+    const layout = renderBase(ctx, source, split, env, second, 1, false);
+    const before = log.length;
+    paintRedactionsOver(ctx, source, second, split, layout, env);
+    const over = log.slice(before).filter((c) => c.surface === 'main');
+    // Two clips per image: the card, then its side of the divider.
+    expect(over.filter((c) => c.method === 'clip')).toHaveLength(4);
+    expect(over.filter((c) => c.method === 'fillRect').map((c) => c.args.slice(0, 4))).toEqual([
+      [364, 164, 300, 40],
+      [364, 364, 300, 40],
+    ]);
+  });
+});
+
 describe('shadowLayers', () => {
   it('is empty at zero and grows with the setting', () => {
     expect(shadowLayers(0, 1)).toEqual([]);
@@ -683,6 +752,35 @@ describe('renderRecipe: frames', () => {
     // The whole window is placed at the window position.
     const placed = log.find((c) => c.surface === 'main' && c.method === 'drawImage');
     expect(placed?.args.slice(0, 3)).toEqual([scratches[0]?.surface.canvas, 50, 50]);
+  });
+
+  it('adds a Windows title bar with minimize, maximize and close marks at the right', () => {
+    const { ctx, source, env, log, scratches } = setup();
+    const layout = renderRecipe(ctx, source, recipeWith({ frame: { ...frame, style: 'windows' } }), env);
+    expect(layout.chrome).toMatchObject({ kind: 'windows', top: 28, right: 0, bottom: 0, left: 0 });
+    expect(layout.window).toEqual({ x: 50, y: 50, w: 1000, h: 628 });
+    expect(scratches[0]).toMatchObject({ width: 1000, height: 628 });
+
+    const card = log.filter((c) => c.surface === 'scratch-0');
+    // The bar is a flat fill across the top (dark here: the recorded screenshot reads as black).
+    expect(card.find((c) => c.method === 'fillRect')?.args).toEqual([0, 0, 1000, 28, '#25272d']);
+    // Three thin strokes in one quiet colour: close, maximize, minimize. No traffic lights.
+    const strokes = card.filter((c) => c.method === 'stroke');
+    expect(strokes.map((c) => c.args)).toEqual(Array(3).fill(['rgba(236, 238, 242, 0.82)', 1]));
+    expect(card.filter((c) => c.method === 'fill')).toHaveLength(0);
+    // The close cross is centred in the last 1.45-bar-wide cell, the minimize line two cells left of it.
+    const bar = card.findIndex((c) => c.method === 'fillRect');
+    const moves = card.slice(bar).filter((c) => c.method === 'moveTo').map((c) => c.args);
+    expect(moves[0]?.[0]).toBeCloseTo(1000 - 20.3 - 4.2);
+    expect(moves.at(-1)?.[0]).toBeCloseTo(1000 - 20.3 - 40.6 * 2 - 4.2);
+    expect(moves.at(-1)?.[1]).toBe(14);
+  });
+
+  it('leaves the marks off a window too narrow to carry them', () => {
+    const { ctx, env, log } = setup();
+    const narrow = { image: { name: 'narrow' }, width: 150, height: 120 };
+    renderRecipe(ctx, narrow, recipeWith({ frame: { ...frame, style: 'windows' } }), env);
+    expect(log.filter((c) => c.surface === 'scratch-0' && c.method === 'stroke')).toHaveLength(0);
   });
 
   it('writes the address in a browser bar and shortens one that does not fit', () => {

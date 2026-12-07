@@ -1,4 +1,4 @@
-import { clamp, type Layout, type Size } from '../../../core';
+import type { Layout, Size } from '../../../core';
 import type { StudioState } from '../../state/store';
 import { layoutToStage } from '../../state/viewport';
 import { h } from '../dom';
@@ -9,8 +9,6 @@ export const SECONDARY_SLOT_ATTR = 'data-secondary-slot';
 
 const PHONE_SLOT = { width: 118, height: 208 };
 const MARGIN = 14;
-/** Keeps the slot clear of the readout pill at the bottom of the stage. */
-const BOTTOM_CLEARANCE = 64;
 const MIN_AFTER_WIDTH = 118;
 
 /**
@@ -70,11 +68,12 @@ export class SecondarySlot {
     let width: number;
     let height: number;
     if (kind === 'desktop-phone') {
-      // Beside the artwork, kept on screen even when the shot fills the stage.
+      // Beside the artwork, and it stays there: the slot moves with the shot
+      // when it is panned or zoomed, so it can never slide over the screenshot.
+      // Panned out of view, it is still one click away in the Layout section.
       width = PHONE_SLOT.width;
       height = PHONE_SLOT.height;
-      const artworkRight = view.panX + layout.canvas.width * view.zoom;
-      left = Math.min(artworkRight + MARGIN, stage.width - width - MARGIN);
+      left = view.panX + layout.canvas.width * view.zoom + MARGIN;
       top = cardTopLeft.y + (cardH - height) / 2;
     } else {
       // Over the part of the card right of the divider.
@@ -85,9 +84,12 @@ export class SecondarySlot {
       top = cardTopLeft.y;
     }
 
-    this.el.style.left = `${Math.max(MARGIN, left)}px`;
-    this.el.style.top = `${clamp(top, MARGIN, stage.height - height - BOTTOM_CLEARANCE)}px`;
+    this.el.style.left = `${left}px`;
+    this.el.style.top = `${top}px`;
     this.el.style.width = `${width}px`;
-    this.el.style.height = `${Math.min(height, stage.height - MARGIN - BOTTOM_CLEARANCE)}px`;
+    this.el.style.height = `${height}px`;
+    // Off the stage there is nothing to click or drop on.
+    this.el.hidden =
+      left >= stage.width || top >= stage.height || left + width <= 0 || top + height <= 0;
   }
 }

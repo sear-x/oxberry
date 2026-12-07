@@ -20,6 +20,7 @@ import {
   moveAnnotation,
   moveAnnotationWithin,
   nextAnnotationId,
+  readableTextColor,
   numberOutlines,
   resolveNoteStyle,
   type Annotation,
@@ -302,6 +303,24 @@ describe('numberOutlines', () => {
 
   it('gives the same outlines every time', () => {
     expect(numberOutlines(42)).toEqual(numberOutlines(42));
+  });
+});
+
+describe('readableTextColor', () => {
+  it('swaps text that would vanish into its backing for the contrasting ink', () => {
+    expect(readableTextColor('#000000', 'dark')).toBe(INK_LIGHT);
+    expect(readableTextColor('#18181b', 'dark')).toBe(INK_LIGHT);
+    expect(readableTextColor('#ffffff', 'light')).toBe(INK_DARK);
+    expect(readableTextColor('#ffe066', 'light')).toBe(INK_DARK);
+  });
+
+  it('keeps a colour that reads, and never touches bare text', () => {
+    expect(readableTextColor('#ffffff', 'dark')).toBe('#ffffff');
+    expect(readableTextColor('#3b82f6', 'dark')).toBe('#3b82f6');
+    expect(readableTextColor('#3b82f6', 'light')).toBe('#3b82f6');
+    expect(readableTextColor('#18181b', 'light')).toBe('#18181b');
+    expect(readableTextColor('#000000', null)).toBe('#000000');
+    expect(readableTextColor('#ffffff', undefined)).toBe('#ffffff');
   });
 });
 

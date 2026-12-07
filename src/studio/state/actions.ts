@@ -12,6 +12,8 @@ import {
   nextAnnotationId,
   nextBlurId,
   primarySpace,
+  readableTextColor,
+  resolveNoteStyle,
   stripExtension,
   swapRecipeSources,
   type Annotation,
@@ -330,9 +332,10 @@ export function addArrow(store: Store, tail: Point, head: Point): string | null 
 
 /**
  * Drops a text label with its top-left corner at `point` (main-screenshot
- * pixels) and selects it. Returns its id, or null at the limit.
+ * pixels) and selects it. `size` overrides the remembered size, for a label
+ * that is sized by dragging. Returns its id, or null at the limit.
  */
-export function addText(store: Store, point: Point, text: string): string | null {
+export function addText(store: Store, point: Point, text: string, size?: number): string | null {
   const pill = store.state.lastTextPill;
   return addAnnotation(store, (id, style) => ({
     id,
@@ -340,8 +343,9 @@ export function addText(store: Store, point: Point, text: string): string | null
     x: point.x,
     y: point.y,
     text: text.slice(0, LIMITS.textLength),
-    color: style.color,
-    size: style.size,
+    // The remembered colour may not read on the remembered backing.
+    color: readableTextColor(style.color, pill),
+    size: size ?? style.size,
     ...(pill ? { pill } : {}),
   }));
 }
@@ -362,7 +366,11 @@ export function setTextContent(store: Store, id: string, text: string): void {
   );
 }
 
-/** Sets the backing of one text label (or, with no id, of the next new one). */
+/**
+ * Sets the backing of one text label (or, with no id, of the next new one).
+ * Text that would vanish into the new backing (black on dark, white on light)
+ * switches to the contrasting ink in the same step, so a label is never invisible.
+ */
 export function setTextPill(store: Store, id: string | null, pill: TextPill | null): void {
   if (id === null) {
     store.set({ lastTextPill: pill });
@@ -374,7 +382,9 @@ export function setTextPill(store: Store, id: string | null, pill: TextPill | nu
       annotations: recipe.annotations.map((note) => {
         if (note.id !== id || note.kind !== 'text') return note;
         const { pill: _dropped, ...plain } = note;
-        return pill ? { ...plain, pill } : plain;
+        if (!pill) return plain;
+        const color = readableTextColor(resolveNoteStyle(note, recipe.annotationStyle).color, pill);
+        return { ...plain, color, pill };
       }),
     }),
     { patch: { lastTextPill: pill } },

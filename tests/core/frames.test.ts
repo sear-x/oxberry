@@ -38,6 +38,17 @@ describe('frame chrome sizes', () => {
     expect(mainChrome({ ...frame, style: 'browser' }, source, 'single').top).toBe(98);
   });
 
+  it('gives a Windows window a title bar on top only, a little slimmer than the macOS one', () => {
+    const bar = mainChrome({ ...frame, style: 'windows' }, source, 'single');
+    expect(bar.kind).toBe('windows');
+    expect([bar.top, bar.right, bar.bottom, bar.left]).toEqual([69, 0, 0, 0]);
+    expect(mainChrome({ ...frame, style: 'windows' }, { width: 600, height: 400 }, 'single').top).toBe(28);
+    expect(mainChrome({ ...frame, style: 'windows' }, { width: 8000, height: 4000 }, 'single').top).toBe(72);
+    // Like every window bar, it is for the desktop shot only.
+    expect(phoneCardChrome({ ...frame, style: 'windows' }, { width: 390, height: 844 }).kind).toBe('none');
+    expect(parsed({ ...createDefaultRecipe(), frame: { ...frame, style: 'windows' } }).frame.style).toBe('windows');
+  });
+
   it('adds a bar on top only, and a glass rim on every side', () => {
     const bar = mainChrome({ ...frame, style: 'browser' }, source, 'single');
     expect([bar.left, bar.right, bar.bottom]).toEqual([0, 0, 0]);
@@ -164,7 +175,7 @@ describe('recipe: the Milestone 3 fields', () => {
   });
 
   it('rejects bad values with the path of each one', () => {
-    expect(errorPaths({ ...base(), frame: { style: 'windows' } })).toEqual(['frame.style']);
+    expect(errorPaths({ ...base(), frame: { style: 'linux' } })).toEqual(['frame.style']);
     expect(errorPaths({ ...base(), frame: { url: 'x'.repeat(121) } })).toEqual(['frame.url']);
     expect(errorPaths({ ...base(), frame: { phoneBezel: 'yes' } })).toEqual(['frame.phoneBezel']);
     expect(errorPaths({ ...base(), backdrop: { kind: 'preset', id: 'slate', grain: 21 } })).toEqual(['backdrop.grain']);

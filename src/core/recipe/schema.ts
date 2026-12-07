@@ -46,7 +46,7 @@ export interface SourceInfo {
   height: number;
 }
 
-export const FRAME_STYLES = ['none', 'macos', 'browser', 'glass'] as const;
+export const FRAME_STYLES = ['none', 'macos', 'windows', 'browser', 'glass'] as const;
 export type FrameStyle = (typeof FRAME_STYLES)[number];
 
 export interface FrameSettings {
@@ -59,8 +59,8 @@ export interface FrameSettings {
   shadow: number;
   /**
    * What surrounds the screenshot: nothing (a plain rounded card, the default
-   * and what every older recipe means), a macOS title bar, a minimal browser
-   * bar, or a frosted glass rim. Left out when it is `none`.
+   * and what every older recipe means), a macOS title bar, a Windows 11 title
+   * bar, a minimal browser bar, or a frosted glass rim. Left out when it is `none`.
    */
   style?: FrameStyle;
   /** Text shown in the address pill of the `browser` style. Left out when empty. */
