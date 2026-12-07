@@ -104,6 +104,11 @@ export class Stage {
     this.setView(fitView(this.size, layout.canvas, slotReserve(this.store.state)));
   }
 
+  /** Paints the stage again, e.g. after a font the canvas uses has loaded. */
+  redraw(): void {
+    this.requestDraw();
+  }
+
   private zoomBy(factor: number): void {
     this.setView(zoomAt(this.store.state.view, factor, { x: this.size.width / 2, y: this.size.height / 2 }));
   }
@@ -256,6 +261,8 @@ export class Stage {
       if (state.tool === 'blur') this.overlay.beginDraw(event);
       else if (state.tool === 'callout') this.notes.beginPin(event);
       else if (state.tool === 'arrow') this.notes.beginArrow(event);
+      else if (state.tool === 'text') this.notes.beginText(event);
+      else if (state.tool === 'spotlight') this.notes.beginSpotlight(event);
     }
   }
 

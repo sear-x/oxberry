@@ -1,40 +1,27 @@
 import { numberOutlines } from '../annotations/digits';
-import { arrowPolygon, calloutNumber, contrastInk, resolveNoteStyle } from '../annotations/geometry';
+import { arrowBend, arrowShape, calloutNumber, contrastInk, resolveNoteStyle } from '../annotations/geometry';
 import type { Point } from '../geometry';
 import type { Layout } from '../layout/layout';
 import type { OxberryRecipe } from '../recipe/schema';
+import { clearShadow } from './paths';
+import { drawLabel, LABEL } from './text';
 import type { Canvas2DLike } from './types';
 
-const SHADOW_COLOR = 'rgba(0, 0, 0, 0.3)';
+const SHADOW_COLOR = 'rgba(0, 0, 0, 0.28)';
 const FULL_CIRCLE = Math.PI * 2;
 
 /**
  * Proportions of a pin and an arrow, as fractions of the annotation size.
- * The outline and ring are hairlines: just enough contrast to lift the shape
- * off a busy screenshot, while the soft shadow does the rest.
+ * Both are flat shapes in one colour. There is no outline and no rim: a soft
+ * drop shadow alone lifts them off the screenshot.
  */
 export const NOTE_PROPORTIONS = {
-  /** Width of the contrasting rim around a pin's disc. */
-  ring: 0.075,
-  /** Width of the contrasting outline around an arrow. */
-  outline: 0.06,
-  /** Width of the same-colour stroke that rounds an arrow's tip and barbs. */
-  arrowSoften: 0.05,
   /** Digit height, and the widest a number may be before its digits shrink to fit the disc. */
-  digitHeight: 1,
-  digitMaxWidth: 1.3,
-  shadowBlur: 0.7,
-  shadowOffset: 0.16,
+  digitHeight: 0.98,
+  digitMaxWidth: 1.25,
+  shadowBlur: 0.6,
+  shadowOffset: 0.14,
 } as const;
-
-function tracePolygon(ctx: Canvas2DLike, points: readonly Point[]): void {
-  ctx.beginPath();
-  points.forEach((point, index) => {
-    if (index === 0) ctx.moveTo(point.x, point.y);
-    else ctx.lineTo(point.x, point.y);
-  });
-  ctx.closePath();
-}
 
 function setShadow(ctx: Canvas2DLike, size: number): void {
   ctx.shadowColor = SHADOW_COLOR;
@@ -43,53 +30,48 @@ function setShadow(ctx: Canvas2DLike, size: number): void {
   ctx.shadowOffsetY = size * NOTE_PROPORTIONS.shadowOffset;
 }
 
-function clearShadow(ctx: Canvas2DLike): void {
-  ctx.shadowColor = 'rgba(0, 0, 0, 0)';
-  ctx.shadowBlur = 0;
-  ctx.shadowOffsetY = 0;
-}
-
 /**
- * A solid arrow, in three layers: the whole shape in the ink colour (it casts
- * the soft shadow), a hairline ink outline, then the fill on top with a thin
- * rounded edge so the tip and barbs are crisp without being needle-sharp.
+ * An arrow: one round-capped line (straight, or curved through its bend
+ * point) ending in an open chevron. Shaft and chevron are a single path
+ * stroked once, so they share one soft shadow and never double up.
  */
-function drawArrow(ctx: Canvas2DLike, tail: Point, head: Point, size: number, color: string, ink: string): void {
-  const outline = arrowPolygon(tail, head, size);
-  if (outline.length === 0) return;
+function drawArrow(
+  ctx: Canvas2DLike,
+  tail: Point,
+  head: Point,
+  bend: Point | null,
+  size: number,
+  color: string,
+): void {
+  const shape = arrowShape(tail, head, bend, size);
+  if (!shape) return;
+  const [left, right] = shape.barbs;
+
+  ctx.beginPath();
+  ctx.moveTo(shape.tail.x, shape.tail.y);
+  if (shape.control) ctx.quadraticCurveTo(shape.control.x, shape.control.y, shape.tip.x, shape.tip.y);
+  else ctx.lineTo(shape.tip.x, shape.tip.y);
+  ctx.moveTo(left.x, left.y);
+  ctx.lineTo(shape.tip.x, shape.tip.y);
+  ctx.lineTo(right.x, right.y);
+
+  ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-
-  tracePolygon(ctx, outline);
-  setShadow(ctx, size);
-  ctx.fillStyle = ink;
-  ctx.fill();
-  clearShadow(ctx);
-  // The stroke is centred on the edge, so half of it hides under the fill.
-  ctx.lineWidth = size * NOTE_PROPORTIONS.outline * 2;
-  ctx.strokeStyle = ink;
-  ctx.stroke();
-
-  tracePolygon(ctx, outline);
-  ctx.fillStyle = color;
-  ctx.fill();
-  ctx.lineWidth = size * NOTE_PROPORTIONS.arrowSoften;
+  ctx.lineWidth = shape.width;
   ctx.strokeStyle = color;
+  setShadow(ctx, size);
   ctx.stroke();
+  clearShadow(ctx);
 }
 
-/** A numbered pin: thin rim in the ink colour, disc in the annotation colour, bold filled number. */
-function drawPin(ctx: Canvas2DLike, centre: Point, size: number, value: number, color: string, ink: string): void {
+/** A numbered pin: one flat disc in the annotation colour with a bold number, and nothing around it. */
+function drawPin(ctx: Canvas2DLike, centre: Point, size: number, value: number, color: string): void {
   ctx.beginPath();
   ctx.arc(centre.x, centre.y, size, 0, FULL_CIRCLE);
   setShadow(ctx, size);
-  ctx.fillStyle = ink;
-  ctx.fill();
-  clearShadow(ctx);
-
-  ctx.beginPath();
-  ctx.arc(centre.x, centre.y, size * (1 - NOTE_PROPORTIONS.ring), 0, FULL_CIRCLE);
   ctx.fillStyle = color;
   ctx.fill();
+  clearShadow(ctx);
 
   const number = numberOutlines(value);
   // Long numbers shrink so they always sit inside the disc.
@@ -105,18 +87,20 @@ function drawPin(ctx: Canvas2DLike, centre: Point, size: number, value: number, 
     });
     ctx.closePath();
   }
-  ctx.fillStyle = ink;
+  ctx.fillStyle = contrastInk(color);
   ctx.fill();
 }
 
 /**
- * Draws every pin and arrow on top of the finished composition, in list order
- * (later ones on top). Positions are in main-screenshot pixels and may lie
- * anywhere on the canvas; sizes scale with the output, so a 2x export is as
- * crisp as 1x. Each annotation uses its own colour and size when it has them.
+ * Draws every arrow, pin and text label on top of the finished composition,
+ * in list order (later ones on top). Positions are in main-screenshot pixels
+ * and may lie anywhere on the canvas; sizes scale with the output, so a 2x
+ * export is as crisp as 1x. Each annotation uses its own colour and size when
+ * it has them. Spotlights are not drawn here: they dim the cards underneath
+ * (see drawSpotlights).
  */
 export function drawAnnotations(ctx: Canvas2DLike, recipe: OxberryRecipe, layout: Layout): void {
-  if (recipe.annotations.length === 0) return;
+  if (!recipe.annotations.some((note) => note.kind !== 'spotlight')) return;
 
   // Output pixels per source pixel of the main screenshot.
   const kx = (layout.image.w / layout.source.width) * layout.scale;
@@ -128,14 +112,30 @@ export function drawAnnotations(ctx: Canvas2DLike, recipe: OxberryRecipe, layout
 
   ctx.save();
   for (const note of recipe.annotations) {
+    if (note.kind === 'spotlight') continue;
     const style = resolveNoteStyle(note, recipe.annotationStyle);
     const size = style.size * Math.min(kx, ky);
-    const ink = contrastInk(style.color);
-    if (note.kind === 'arrow') {
-      drawArrow(ctx, toOutput(note.x1, note.y1), toOutput(note.x2, note.y2), size, style.color, ink);
-    } else {
-      const value = calloutNumber(recipe.annotations, note.id) ?? 0;
-      drawPin(ctx, toOutput(note.x, note.y), size, value, style.color, ink);
+    switch (note.kind) {
+      case 'arrow': {
+        const bend = arrowBend(note);
+        drawArrow(
+          ctx,
+          toOutput(note.x1, note.y1),
+          toOutput(note.x2, note.y2),
+          bend ? toOutput(bend.x, bend.y) : null,
+          size,
+          style.color,
+        );
+        break;
+      }
+      case 'callout':
+        drawPin(ctx, toOutput(note.x, note.y), size, calloutNumber(recipe.annotations, note.id) ?? 0, style.color);
+        break;
+      case 'text': {
+        const at = toOutput(note.x, note.y);
+        drawLabel(ctx, note.text, at.x, at.y, size * LABEL.fontPerSize, style.color, note.pill);
+        break;
+      }
     }
   }
   ctx.restore();

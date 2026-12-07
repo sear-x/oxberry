@@ -204,7 +204,7 @@ describe('oxberry CLI: blur and annotations', () => {
     expect(contrast(soft, PAD + 210, PAD + 250, y)).toBe(255);
   });
 
-  it('draws a numbered pin in the annotation colour with a contrasting ring', async () => {
+  it('draws a numbered pin as a flat disc in the annotation colour, with no ring', async () => {
     const recipe = await writeRecipe(
       'pin.json',
       baseRecipe({
@@ -220,8 +220,9 @@ describe('oxberry CLI: blur and annotations', () => {
     // Disc, away from the digit in the middle.
     expect(rgb(image.at(cx - 12, cy))).toEqual([255, 0, 0]);
     expect(rgb(image.at(cx + 12, cy))).toEqual([255, 0, 0]);
-    // Rim: a hairline of light ink on a dark colour, at the very edge of the pin.
-    for (const channel of rgb(image.at(cx - 20, cy))) expect(channel).toBeGreaterThan(225);
+    // No rim: the disc is its own colour right up to its edge.
+    expect(rgb(image.at(cx - 18, cy))).toEqual([255, 0, 0]);
+    expect(rgb(image.at(cx, cy - 18))).toEqual([255, 0, 0]);
     // The digit "1" puts light ink near the centre.
     const centreRow = [];
     for (let x = cx - 6; x <= cx + 6; x++) centreRow.push(image.at(x, cy)[1] ?? 0);
@@ -243,12 +244,130 @@ describe('oxberry CLI: blur and annotations', () => {
     const image = await decode(file('arrow.png'));
     const y = PAD + 250;
     expect(rgb(image.at(PAD + 40, y))).toEqual([0, 255, 0]); // shaft
-    expect(rgb(image.at(PAD + 80, y))).toEqual([0, 255, 0]); // head
-    // The head is wider than the shaft.
-    expect(rgb(image.at(PAD + 76, y + 5))).toEqual([0, 255, 0]);
-    expect(rgb(image.at(PAD + 40, y + 5))).not.toEqual([0, 255, 0]);
+    expect(rgb(image.at(PAD + 85, y))).toEqual([0, 255, 0]); // just behind the tip
+    // A slim line: a few pixels off its centre there is no green at all.
+    expect(image.at(PAD + 40, y + 4)[1]).toBeLessThan(128);
+    // The chevron opens out behind the tip, on both sides: barbs at about (77, +/-8.6).
+    // (The line is under 3 px wide there, so its edge pixels are blended, not pure green.)
+    expect(image.at(PAD + 78, y + 8)[1]).toBeGreaterThan(150);
+    expect(image.at(PAD + 78, y - 8)[1]).toBeGreaterThan(150);
+    // It is open, not a filled wedge: between the barbs and behind them is only the shaft.
+    expect(image.at(PAD + 74, y + 5)[1]).toBeLessThan(128);
     // Nothing is drawn past the tip.
     expect(rgb(image.at(PAD + 100, y))).toEqual(MAIN_COLOR);
+  });
+
+  it('bends an arrow through its bend point', async () => {
+    const recipe = await writeRecipe(
+      'bent.json',
+      baseRecipe({
+        annotations: [{ id: 'note-1', kind: 'arrow', x1: 20, y1: 250, x2: 180, y2: 250, cx: 100, cy: 210 }],
+        annotationStyle: { color: '#00ff00', size: 12 },
+      }),
+    );
+    const result = await cli([recipe, '-i', file('main shot.png'), '-o', file('bent.png')]);
+    expect(result.code).toBe(0);
+    const image = await decode(file('bent.png'));
+    // The curve passes through the bend, well above the straight line between the ends.
+    expect(rgb(image.at(PAD + 100, PAD + 210))).toEqual([0, 255, 0]);
+    expect(rgb(image.at(PAD + 100, PAD + 250))).toEqual(MAIN_COLOR);
+  });
+
+  it('pixelates a region into flat blocks and blacks out a solid one', async () => {
+    const recipe = await writeRecipe(
+      'modes.json',
+      baseRecipe({
+        blurs: [
+          { id: 'blur-1', x: 100, y: 100, w: 96, h: 40, strength: 16, mode: 'pixelate' },
+          { id: 'blur-2', x: 200, y: 150, w: 80, h: 40, strength: 16, mode: 'solid' },
+        ],
+      }),
+    );
+    const result = await cli([recipe, '-i', file('main shot.png'), '-o', file('modes.png')]);
+    expect(result.code).toBe(0);
+    const image = await decode(file('modes.png'));
+    // Mosaic: the 2 px stripes average to mid grey, flat across a 16 px block.
+    expect(contrast(image, PAD + 100, PAD + 116, PAD + 110)).toBe(0);
+    const grey = image.at(PAD + 108, PAD + 110)[0] ?? 0;
+    expect(grey).toBeGreaterThan(110);
+    expect(grey).toBeLessThan(145);
+    // Solid: an opaque near-black bar, edge to edge.
+    expect(rgb(image.at(PAD + 200, PAD + 150))).toEqual([0x0b, 0x0c, 0x0e]);
+    expect(rgb(image.at(PAD + 279, PAD + 189))).toEqual([0x0b, 0x0c, 0x0e]);
+    // The stripes are untouched outside both boxes.
+    expect(contrast(image, PAD + 110, PAD + 150, PAD + 195)).toBe(255);
+  });
+
+  it('dims everything on the card except the spotlight', async () => {
+    const recipe = await writeRecipe(
+      'spot.json',
+      baseRecipe({
+        annotations: [{ id: 'note-1', kind: 'spotlight', x: 20, y: 20, w: 60, h: 40 }],
+        annotationStyle: { color: '#ff0000', size: 20, dim: 50 },
+      }),
+    );
+    const result = await cli([recipe, '-i', file('main shot.png'), '-o', file('spot.png')]);
+    expect(result.code).toBe(0);
+    const image = await decode(file('spot.png'));
+    // Inside the spotlight: the screenshot as it was.
+    expect(rgb(image.at(PAD + 50, PAD + 40))).toEqual(MAIN_COLOR);
+    // Outside it: half way to the near-black dim colour.
+    const dimmed = rgb(image.at(PAD + 300, PAD + 250));
+    dimmed.forEach((channel, index) => {
+      const want = (MAIN_COLOR[index]! + [8, 9, 12][index]!) / 2;
+      expect(Math.abs(channel - want)).toBeLessThanOrEqual(1);
+    });
+    // The backdrop is not dimmed.
+    expect(rgb(image.at(5, 5))).toEqual(BACKDROP_RGB);
+  });
+
+  it('writes a text label in the bundled font, on a pill', async () => {
+    const recipe = await writeRecipe(
+      'text.json',
+      baseRecipe({
+        annotations: [{ id: 'note-1', kind: 'text', x: 20, y: 20, text: 'HHHH', color: '#ffffff', size: 20, pill: 'dark' }],
+      }),
+    );
+    const result = await cli([recipe, '-i', file('main shot.png'), '-o', file('text.png'), '--json']);
+    expect(result.code).toBe(0);
+    // No warning: the label font was found and registered.
+    expect(JSON.parse(result.stdout).warnings).toEqual([]);
+    const image = await decode(file('text.png'));
+    // The pill: dark, starting at the label's corner. Font 28 px, so it is about 53 px tall.
+    for (const channel of rgb(image.at(PAD + 24, PAD + 46))) expect(channel).toBeLessThan(40);
+    // White letters somewhere along the middle of the pill.
+    let brightest = 0;
+    for (let x = PAD + 30; x < PAD + 130; x++) brightest = Math.max(brightest, image.at(x, PAD + 46)[0] ?? 0);
+    expect(brightest).toBe(255);
+    // Far from the label the screenshot is unchanged.
+    expect(rgb(image.at(PAD + 350, PAD + 250))).toEqual(MAIN_COLOR);
+  });
+
+  it('draws a macOS title bar above the screenshot', async () => {
+    const recipe = await writeRecipe('mac.json', baseRecipe({ frame: { aspect: 'auto', padding: PAD, radius: 0, shadow: 0, style: 'macos' } }));
+    const result = await cli([recipe, '-i', file('main shot.png'), '-o', file('mac.png')]);
+    expect(result.code).toBe(0);
+    const image = await decode(file('mac.png'));
+    // A 28 px bar is added on top of the 300 px screenshot.
+    expect(image.height).toBe(300 + 28 + PAD * 2);
+    // Dark screenshot, so a dark bar; the red traffic light is the first dot.
+    expect(rgb(image.at(PAD + 200, PAD + 10))).toEqual([0x25, 0x27, 0x2d]);
+    expect(rgb(image.at(PAD + 17, PAD + 14))).toEqual([0xff, 0x5f, 0x57]);
+    // The screenshot starts right under the bar.
+    expect(rgb(image.at(PAD + 200, PAD + 28 + 5))).toEqual(MAIN_COLOR);
+  });
+
+  it('adds grain to the backdrop only', async () => {
+    const recipe = await writeRecipe('grain.json', baseRecipe({ backdrop: { kind: 'color', hex: BACKDROP, grain: 20 } }));
+    const result = await cli([recipe, '-i', file('main shot.png'), '-o', file('grain.png')]);
+    expect(result.code).toBe(0);
+    const image = await decode(file('grain.png'));
+    // The flat backdrop now varies a little from pixel to pixel...
+    const spread = contrast(image, 2, 38, 10);
+    expect(spread).toBeGreaterThan(3);
+    expect(spread).toBeLessThan(60);
+    // ...and the screenshot does not.
+    expect(contrast(image, PAD + 10, PAD + 60, PAD + 10)).toBe(0);
   });
 
   it('pulls annotations inside the composition of a smaller image than the recipe expected', async () => {

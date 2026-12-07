@@ -3,17 +3,16 @@
   "name": "oxberry-before-after",
   "source": { "name": "studio-raw.png", "width": 2880, "height": 1800 },
   "secondary": { "name": "studio-editing.png", "width": 2880, "height": 1800 },
-  "layout": { "kind": "before-after", "gap": 48, "phoneScale": 80, "split": 30 },
-  "frame": { "aspect": "auto", "padding": 140, "radius": 18, "shadow": 60 },
-  "backdrop": { "kind": "preset", "id": "slate" },
+  "layout": { "kind": "before-after", "gap": 48, "phoneScale": 80, "split": 34 },
+  "frame": { "aspect": "auto", "padding": 140, "radius": 18, "shadow": 60, "style": "macos" },
+  "backdrop": { "kind": "preset", "id": "emerald-mist", "grain": 6 },
   "blurs": [
-    { "id": "blur-1", "x": 270, "y": 1420, "w": 130, "h": 60, "strength": 12 },
-    { "id": "blur-2", "x": 2560, "y": 1728, "w": 300, "h": 48, "strength": 12, "target": "secondary" }
+    { "id": "blur-1", "x": 270, "y": 1420, "w": 130, "h": 60, "strength": 12 }
   ],
   "annotations": [
-    { "id": "note-1", "kind": "callout", "x": 585, "y": 695 },
-    { "id": "note-2", "kind": "callout", "x": 1150, "y": 695 }
+    { "id": "note-1", "kind": "text", "x": 700, "y": 1560, "text": "Before", "color": "#ffffff", "pill": "dark" },
+    { "id": "note-2", "kind": "text", "x": 1012, "y": 1560, "text": "After", "color": "#18181b", "pill": "light" }
   ],
-  "annotationStyle": { "color": "#f5a524", "size": 34 },
+  "annotationStyle": { "color": "#3b82f6", "size": 34 },
   "output": { "format": "png", "scale": 1 }
 }

@@ -12,11 +12,13 @@ const TOOL_KEYS: Readonly<Record<string, Tool>> = {
   b: 'blur',
   c: 'callout',
   a: 'arrow',
+  t: 'text',
+  h: 'spotlight',
 };
 
 /**
  * Keyboard shortcuts:
- * V select, B blur, C callout, A arrow, Delete removes the selected item,
+ * V select, B blur, C callout, A arrow, T text, H spotlight, Delete removes the selected item,
  * Ctrl+Z undo, Ctrl+Y or Ctrl+Shift+Z redo, Ctrl+O opens a screenshot, Escape
  * steps back, and holding Space turns any drag into a pan.
  */

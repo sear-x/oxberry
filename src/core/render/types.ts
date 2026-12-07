@@ -8,6 +8,10 @@ export interface GradientLike {
   addColorStop(offset: number, color: string): void;
 }
 
+export interface TextMetricsLike {
+  readonly width: number;
+}
+
 export interface ImageDataLike {
   readonly data: Uint8ClampedArray;
   readonly width: number;
@@ -29,14 +33,22 @@ export interface Canvas2DLike {
   shadowOffsetY: number;
   imageSmoothingEnabled: boolean;
   imageSmoothingQuality: string;
+  globalAlpha: number;
+  globalCompositeOperation: string;
+  /** CSS font shorthand, e.g. `600 20px "Plus Jakarta Sans Variable", sans-serif`. */
+  font: string;
+  textAlign: string;
+  textBaseline: string;
 
   save(): void;
   restore(): void;
   setTransform(a: number, b: number, c: number, d: number, e: number, f: number): void;
+  translate(x: number, y: number): void;
 
   beginPath(): void;
   moveTo(x: number, y: number): void;
   lineTo(x: number, y: number): void;
+  quadraticCurveTo(cpx: number, cpy: number, x: number, y: number): void;
   arcTo(x1: number, y1: number, x2: number, y2: number, radius: number): void;
   arc(x: number, y: number, radius: number, startAngle: number, endAngle: number): void;
   closePath(): void;
@@ -46,6 +58,9 @@ export interface Canvas2DLike {
 
   clearRect(x: number, y: number, w: number, h: number): void;
   fillRect(x: number, y: number, w: number, h: number): void;
+
+  fillText(text: string, x: number, y: number): void;
+  measureText(text: string): TextMetricsLike;
 
   drawImage(image: Drawable, dx: number, dy: number): void;
   drawImage(image: Drawable, dx: number, dy: number, dw: number, dh: number): void;

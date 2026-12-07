@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { basename } from 'node:path';
-import { createCanvas, loadImage, type Canvas } from '@napi-rs/canvas';
+import { createCanvas, GlobalFonts, loadImage, type Canvas } from '@napi-rs/canvas';
 import { LIMITS, WEBP_QUALITY, type Canvas2DLike, type OutputFormat, type RenderEnv, type RenderSource } from '../core';
 import { CliError } from './errors';
 
@@ -9,6 +10,29 @@ import { CliError } from './errors';
  * renderer needs from a host is provided here: images to draw, scratch
  * surfaces, and encoding.
  */
+
+/** The studio's UI font, shipped as an npm package. Text labels and the browser bar are set in it. */
+const LABEL_FONT_FILE = '@fontsource-variable/plus-jakarta-sans/files/plus-jakarta-sans-latin-wght-normal.woff2';
+/** The family name the core renderer asks for first (see LABEL_FONT_FAMILY). */
+const LABEL_FONT_NAME = 'Plus Jakarta Sans Variable';
+
+let labelFontReady: boolean | null = null;
+
+/**
+ * Registers the label font with the canvas library, once. Returns false when
+ * the font file cannot be found or read; text is then drawn in a system font
+ * and the caller can warn about it.
+ */
+export function ensureLabelFont(): boolean {
+  if (labelFontReady !== null) return labelFontReady;
+  try {
+    const path = createRequire(import.meta.url).resolve(LABEL_FONT_FILE);
+    labelFontReady = GlobalFonts.registerFromPath(path, LABEL_FONT_NAME) !== null;
+  } catch {
+    labelFontReady = false;
+  }
+  return labelFontReady;
+}
 
 export interface LoadedSource extends RenderSource {
   /** File name without its folder, used as the recipe's source name. */

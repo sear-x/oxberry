@@ -89,6 +89,11 @@ class Surface {
     return layout;
   }
 
+  /** Forgets what was drawn, so the next request paints again (e.g. once a font has loaded). */
+  invalidate(): void {
+    this.last = null;
+  }
+
   /** Lets go of the pixels while the surface is not in use. */
   release(): void {
     if (!this.last) return;
@@ -145,6 +150,12 @@ export class Compositor {
     this.tidyBlurCache(recipe, image, secondary);
     const layout = this.previewSurface.render(recipe, image, secondary, scale, this.env);
     return { canvas: this.previewSurface.canvas, layout };
+  }
+
+  /** Makes the next render repaint even if the recipe did not change. */
+  invalidate(): void {
+    this.exportSurface.invalidate();
+    this.previewSurface.invalidate();
   }
 
   /** Encodes the current composition. The result may be PNG if the browser cannot write WebP. */

@@ -14,7 +14,7 @@ import {
 } from '../core';
 import { formatFromPath } from './args';
 import { CliError } from './errors';
-import { createRenderEnv, createSurface, encodeCanvas, loadSource } from './nodeCanvas';
+import { createRenderEnv, createSurface, encodeCanvas, ensureLabelFont, loadSource } from './nodeCanvas';
 
 /** Largest canvas side the Skia backend allocates reliably. */
 const MAX_OUTPUT_SIDE = 32767;
@@ -96,6 +96,14 @@ export async function renderToFile(options: RenderOptions): Promise<RenderResult
       1,
       `The output would be ${layout.output.width} x ${layout.output.height} px, above the ${MAX_OUTPUT_SIDE} px limit.`,
     );
+  }
+
+  // Only shots that contain text need the label font.
+  const hasText =
+    recipe.annotations.some((note) => note.kind === 'text') ||
+    (recipe.frame.style === 'browser' && Boolean(recipe.frame.url));
+  if (hasText && !ensureLabelFont()) {
+    warnings.push('The label font could not be loaded, so text was drawn in a system font. Run "npm install".');
   }
 
   const target = createSurface(layout.output.width, layout.output.height);

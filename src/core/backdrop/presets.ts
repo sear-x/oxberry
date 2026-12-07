@@ -25,14 +25,20 @@ export type BackdropPaint =
 export interface BackdropPreset {
   id: BackdropPresetId;
   label: string;
+  /** `studio` presets are the rich mesh gradients; `quiet` ones stay out of the way. */
+  group: 'studio' | 'quiet';
   paint: BackdropPaint;
 }
 
-/** Quiet studio backdrops: four dark, one soft mesh, two light neutrals. */
+/**
+ * Studio backdrops. The quiet ones (four dark, one soft mesh, two light
+ * neutrals) stay out of the way; the studio ones are rich multi-colour mesh
+ * gradients for launch shots.
+ */
 export const BACKDROP_PRESETS: readonly BackdropPreset[] = [
   {
     id: 'graphite',
-    label: 'Graphite',
+    label: 'Graphite', group: 'quiet',
     paint: {
       type: 'linear',
       angle: 180,
@@ -44,7 +50,7 @@ export const BACKDROP_PRESETS: readonly BackdropPreset[] = [
   },
   {
     id: 'slate',
-    label: 'Slate',
+    label: 'Slate', group: 'quiet',
     paint: {
       type: 'linear',
       angle: 160,
@@ -54,10 +60,10 @@ export const BACKDROP_PRESETS: readonly BackdropPreset[] = [
       ],
     },
   },
-  { id: 'ink', label: 'Ink', paint: { type: 'solid', color: '#0b0c0e' } },
+  { id: 'ink', label: 'Ink', group: 'quiet', paint: { type: 'solid', color: '#0b0c0e' } },
   {
     id: 'dusk',
-    label: 'Dusk',
+    label: 'Dusk', group: 'quiet',
     paint: {
       type: 'linear',
       angle: 150,
@@ -69,7 +75,7 @@ export const BACKDROP_PRESETS: readonly BackdropPreset[] = [
   },
   {
     id: 'mesh',
-    label: 'Mesh',
+    label: 'Mesh', group: 'quiet',
     paint: {
       type: 'mesh',
       base: '#14161c',
@@ -82,7 +88,7 @@ export const BACKDROP_PRESETS: readonly BackdropPreset[] = [
   },
   {
     id: 'stone',
-    label: 'Cool Stone',
+    label: 'Cool Stone', group: 'quiet',
     paint: {
       type: 'linear',
       angle: 180,
@@ -94,13 +100,109 @@ export const BACKDROP_PRESETS: readonly BackdropPreset[] = [
   },
   {
     id: 'paper',
-    label: 'Paper',
+    label: 'Paper', group: 'quiet',
     paint: {
       type: 'linear',
       angle: 180,
       stops: [
         { at: 0, color: '#f3f4f6' },
         { at: 1, color: '#dfe2e7' },
+      ],
+    },
+  },
+  {
+    id: 'midnight-aurora',
+    label: 'Midnight Aurora',
+    group: 'studio',
+    paint: {
+      type: 'mesh',
+      base: '#0a0f24',
+      blobs: [
+        { x: 0.12, y: 0.16, r: 0.62, rgb: [45, 212, 170], alpha: 0.62 },
+        { x: 0.9, y: 0.08, r: 0.58, rgb: [99, 102, 241], alpha: 0.72 },
+        { x: 0.62, y: 1.0, r: 0.62, rgb: [168, 85, 247], alpha: 0.55 },
+        { x: 0.02, y: 0.98, r: 0.48, rgb: [14, 165, 233], alpha: 0.45 },
+        { x: 0.5, y: 0.45, r: 0.4, rgb: [10, 15, 36], alpha: 0.5 },
+      ],
+    },
+  },
+  {
+    id: 'sunset-ember',
+    label: 'Sunset Ember',
+    group: 'studio',
+    paint: {
+      type: 'mesh',
+      base: '#2b0f22',
+      blobs: [
+        { x: 0.08, y: 0.12, r: 0.7, rgb: [255, 132, 72], alpha: 0.92 },
+        { x: 0.95, y: 0.15, r: 0.6, rgb: [255, 77, 109], alpha: 0.85 },
+        { x: 0.8, y: 1.02, r: 0.66, rgb: [124, 58, 237], alpha: 0.7 },
+        { x: 0.12, y: 1.0, r: 0.52, rgb: [255, 184, 77], alpha: 0.7 },
+        { x: 0.5, y: 0.5, r: 0.42, rgb: [244, 63, 94], alpha: 0.35 },
+      ],
+    },
+  },
+  {
+    id: 'cobalt-studio',
+    label: 'Cobalt Studio',
+    group: 'studio',
+    paint: {
+      type: 'mesh',
+      base: '#0a1a4f',
+      blobs: [
+        { x: 0.18, y: 0.08, r: 0.72, rgb: [59, 130, 246], alpha: 0.92 },
+        { x: 0.98, y: 0.42, r: 0.56, rgb: [34, 211, 238], alpha: 0.5 },
+        { x: 0.5, y: 1.08, r: 0.62, rgb: [23, 37, 120], alpha: 0.9 },
+        { x: 0.0, y: 0.92, r: 0.46, rgb: [129, 140, 248], alpha: 0.6 },
+        { x: 0.72, y: 0.0, r: 0.4, rgb: [147, 197, 253], alpha: 0.4 },
+      ],
+    },
+  },
+  {
+    id: 'emerald-mist',
+    label: 'Emerald Mist',
+    group: 'studio',
+    paint: {
+      type: 'mesh',
+      base: '#05261e',
+      blobs: [
+        { x: 0.1, y: 0.1, r: 0.68, rgb: [16, 185, 129], alpha: 0.82 },
+        { x: 0.95, y: 0.2, r: 0.56, rgb: [45, 212, 191], alpha: 0.6 },
+        { x: 0.7, y: 1.04, r: 0.6, rgb: [6, 95, 70], alpha: 0.85 },
+        { x: 0.1, y: 1.0, r: 0.46, rgb: [163, 230, 53], alpha: 0.3 },
+        { x: 0.55, y: 0.35, r: 0.38, rgb: [167, 243, 208], alpha: 0.22 },
+      ],
+    },
+  },
+  {
+    id: 'warm-sand',
+    label: 'Warm Sand',
+    group: 'studio',
+    paint: {
+      type: 'mesh',
+      base: '#ead9c2',
+      blobs: [
+        { x: 0.08, y: 0.1, r: 0.66, rgb: [251, 186, 140], alpha: 0.85 },
+        { x: 0.95, y: 0.12, r: 0.58, rgb: [255, 236, 200], alpha: 0.95 },
+        { x: 0.82, y: 1.02, r: 0.62, rgb: [216, 154, 116], alpha: 0.62 },
+        { x: 0.1, y: 1.0, r: 0.5, rgb: [255, 246, 228], alpha: 0.8 },
+        { x: 0.5, y: 0.5, r: 0.4, rgb: [244, 205, 170], alpha: 0.4 },
+      ],
+    },
+  },
+  {
+    id: 'porcelain',
+    label: 'Porcelain',
+    group: 'studio',
+    paint: {
+      type: 'mesh',
+      base: '#eceef3',
+      blobs: [
+        { x: 0.08, y: 0.08, r: 0.66, rgb: [199, 210, 254], alpha: 0.85 },
+        { x: 0.95, y: 0.15, r: 0.56, rgb: [255, 255, 255], alpha: 0.95 },
+        { x: 0.85, y: 1.02, r: 0.6, rgb: [251, 207, 232], alpha: 0.62 },
+        { x: 0.1, y: 1.0, r: 0.5, rgb: [207, 240, 244], alpha: 0.7 },
+        { x: 0.5, y: 0.5, r: 0.36, rgb: [255, 255, 255], alpha: 0.45 },
       ],
     },
   },

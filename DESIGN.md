@@ -52,7 +52,7 @@ Use strict neutral dark surfaces with restrained contrast:
 
 1. **Top Bar (`44px` height, `#131519`, `1px` bottom border `#262A33`):**
    - **Left:** Crisp inline SVG Oxberry mark + editable shot filename (`untitled-shot`).
-   - **Center:** Compact segmented tool bar (`Select [V]`, `Blur [B]`, `Fit`).
+   - **Center:** Compact segmented tool bar (`Select [V]`, `Blur [B]`, `Callout [C]`, `Arrow [A]`, `Text [T]`, `Spotlight [H]`, `Fit`).
    - **Right:** `Undo` / `Redo` icon buttons (disabled until Milestone 2 or active command stack), `Recipe JSON` toggle, subtle ghost `Copy` button, and primary `#ECEEF2` `Export PNG` button.
 2. **Center Stage (`flex: 1`, `#0B0C0E`):**
    - Optional subtle dot grid (`1px` muted dots at low opacity) with clean toggle.
@@ -61,9 +61,10 @@ Use strict neutral dark surfaces with restrained contrast:
    - **Floating Bottom Readout Pill:** Compact centered bar (`#131519` at 92% opacity + `1px` `#262A33` border) showing `Zoom %` (`-` / `100%` / `+`), exact `W x H px`, and live `Est. KB`.
 3. **Right Inspector (`288px` fixed width, `#131519`, `1px` left border `#262A33`):**
    - Single clean scrollable column divided by `1px` `#1D2027` hairlines (**NO nested double-boxed cards inside cards**).
-   - **Frame Section:** Aspect ratio selector (`Auto`, `16:9`, `GitHub README`, `1:1`), plus clean slider + tabular-mono numeric readouts for `Padding`, `Radius`, and `Shadow`.
-   - **Backdrop Section:** Compact grid of 6–8 restrained studio presets (graphite, slate, cool stone, subtle mesh, transparent checkerboard) + custom hex input.
-   - **Privacy Blur Section:** Empty hint when none selected (`Press B and drag over sensitive text`), or clean list of blur regions with `Strength` slider and `Delete` icon button (`×`).
+   - **Frame Section:** `Style` segmented switch (`None`, `macOS`, `Browser`, `Glass`), an `Address` field shown only for `Browser`, a `Phone bezel` Off/On switch shown only when a phone-shaped shot is present, then the aspect ratio selector (`Auto`, `16:9`, `GitHub README`, `1:1`), plus clean slider + tabular-mono numeric readouts for `Padding`, `Radius`, and `Shadow`.
+   - **Backdrop Section:** Compact grid of 6–8 restrained studio presets (graphite, slate, cool stone, subtle mesh, transparent checkerboard) + custom hex input. Since Milestone 3 the grid has two labelled rows: `Studio` (six rich mesh gradients: Midnight Aurora, Sunset Ember, Cobalt Studio, Emerald Mist, Warm Sand, Porcelain) above `Quiet` (the restrained presets), followed by a `Grain` slider (0-20%).
+   - **Privacy Blur Section:** Empty hint when none selected (`Press B and drag over sensitive text`), or clean list of blur regions with `Strength` slider and `Delete` icon button (`×`). Each region has a `Blur` | `Pixelate` | `Solid` switch; `Strength` is hidden for `Solid`.
+   - **Annotations Section:** List of pins, arrows, text labels and spotlights. Colour swatches use the six-colour note palette (Coral `#ff4d4f`, Electric Blue `#3b82f6`, Emerald `#10b981`, Violet `#8b5cf6`, Charcoal `#18181b`, White `#ffffff`). Text labels add a text field and a `Backing` switch (`None`, `Dark`, `Light`); spotlights add a `Dim` slider. Arrows and pins are flat shapes with a soft drop shadow only: no outlines, no rings.
    - **Output Section:** `Format` segmented switch (`PNG` | `WebP`) + `Scale` segmented switch (`1x` | `2x`).
 
 ---

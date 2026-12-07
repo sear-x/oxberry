@@ -159,8 +159,13 @@
 
 .stage[data-has-image='true'][data-tool='blur'],
 .stage[data-has-image='true'][data-tool='callout'],
-.stage[data-has-image='true'][data-tool='arrow'] {
+.stage[data-has-image='true'][data-tool='arrow'],
+.stage[data-has-image='true'][data-tool='spotlight'] {
   cursor: crosshair;
+}
+
+.stage[data-has-image='true'][data-tool='text'] {
+  cursor: text;
 }
 
 .stage[data-has-image='true'][data-pan='true'] {
@@ -271,6 +276,8 @@
    other way round), so each tool edits its own kind of item. */
 .stage[data-tool='callout'] .blur-box,
 .stage[data-tool='arrow'] .blur-box,
+.stage[data-tool='text'] .blur-box,
+.stage[data-tool='spotlight'] .blur-box,
 .stage[data-tool='blur'] .note,
 .stage[data-tool='blur'] .note-handle {
   pointer-events: none;
@@ -341,6 +348,66 @@
   background: #ffffff;
   pointer-events: auto;
   cursor: crosshair;
+}
+
+/* The bend handle is quieter until the arrow is actually curved. */
+.note-handle[data-end='bend'] {
+  width: 9px;
+  height: 9px;
+  margin: -4.5px 0 0 -4.5px;
+  cursor: move;
+}
+
+.note-handle[data-end='bend'][data-bent='false'] {
+  background: var(--accent);
+  border-color: #ffffff;
+  opacity: 0.85;
+}
+
+/* A text label: an invisible hit target the size of the painted label. */
+.note--text:hover {
+  outline: 1px dashed rgba(236, 238, 242, 0.6);
+  outline-offset: 2px;
+}
+
+.note--text[data-selected='true'] {
+  outline: 1.5px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* The inline field sits exactly over the label while it is being typed. */
+.note-editor {
+  position: absolute;
+  z-index: 5;
+  box-sizing: border-box;
+  border: 0;
+  outline: 1.5px solid var(--accent);
+  outline-offset: 2px;
+  background: rgba(17, 18, 22, 0.96);
+  color: #ffffff;
+  font-family: var(--font-ui);
+  font-weight: 600;
+  line-height: 1;
+  pointer-events: auto;
+  user-select: text;
+}
+
+/* A spotlight region: outline and handles like a redaction box. */
+.note--spot {
+  border-radius: 3px;
+  outline: 1px dashed rgba(236, 238, 242, 0.7);
+}
+
+.note--spot:hover {
+  outline-color: #ffffff;
+}
+
+.note--spot[data-selected='true'] {
+  outline: 1.5px solid var(--accent);
+}
+
+.note--spot[data-selected='true'] .blur-handle {
+  display: block;
 }
 
 /* A larger invisible hit area so the endpoints are easy to grab. */
@@ -742,6 +809,23 @@
 }
 
 /* Backdrop swatches */
+
+.swatch-label {
+  margin: 0 0 6px;
+  color: var(--text-3);
+  font-size: 11px;
+}
+
+.swatches + .swatch-label {
+  margin-top: 12px;
+}
+
+.frame-url,
+.note-text {
+  flex: 1;
+  min-width: 0;
+  max-width: 170px;
+}
 
 .swatches {
   display: grid;

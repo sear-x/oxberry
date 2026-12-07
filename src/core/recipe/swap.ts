@@ -1,3 +1,4 @@
+import { arrowBend } from '../annotations/geometry';
 import type { Point } from '../geometry';
 import { coverFit, type CoverFit } from '../layout/fitCover';
 import type { Annotation, BlurRegion, OxberryRecipe } from './schema';
@@ -14,10 +15,20 @@ function mapPoint(point: Point, fit: CoverFit): Point {
 }
 
 function mapAnnotation(note: Annotation, fit: CoverFit): Annotation {
-  if (note.kind === 'callout') return { ...note, ...mapPoint(note, fit) };
-  const tail = mapPoint({ x: note.x1, y: note.y1 }, fit);
-  const head = mapPoint({ x: note.x2, y: note.y2 }, fit);
-  return { ...note, x1: tail.x, y1: tail.y, x2: head.x, y2: head.y };
+  switch (note.kind) {
+    case 'callout':
+    case 'text':
+      return { ...note, ...mapPoint(note, fit) };
+    case 'spotlight':
+      return { ...note, ...mapPoint(note, fit), w: note.w / fit.scale, h: note.h / fit.scale };
+    case 'arrow': {
+      const tail = mapPoint({ x: note.x1, y: note.y1 }, fit);
+      const head = mapPoint({ x: note.x2, y: note.y2 }, fit);
+      const bend = arrowBend(note);
+      const mid = bend ? mapPoint(bend, fit) : null;
+      return { ...note, x1: tail.x, y1: tail.y, x2: head.x, y2: head.y, ...(mid ? { cx: mid.x, cy: mid.y } : {}) };
+    }
+  }
 }
 
 /**

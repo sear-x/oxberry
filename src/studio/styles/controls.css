@@ -93,6 +93,11 @@
   grid-template-columns: 1fr 1fr;
 }
 
+/* Four short options on one row need tighter padding to fit the inspector. */
+.segmented[data-columns='4'] .segmented__option {
+  padding: 0 4px;
+}
+
 .segmented__option {
   display: inline-flex;
   align-items: center;

@@ -13,6 +13,12 @@ const ICONS = {
   blur: '<path d="M8 2.1c2.4 2.8 4.1 4.9 4.1 7.2a4.1 4.1 0 0 1-8.2 0c0-2.3 1.7-4.4 4.1-7.2z"/>',
   pin: '<circle cx="8" cy="8" r="5.75"/><path d="M6.9 6.6L8.4 5.4v5.2"/>',
   arrow: '<path d="M3.25 12.75l9.5-9.5"/><path d="M6.75 3.25h6v6"/>',
+  text: '<path d="M3.25 4.75V3.25h9.5v1.5"/><path d="M8 3.25v9.5"/><path d="M6.25 12.75h3.5"/>',
+  spotlight:
+    '<rect x="4.75" y="5.25" width="6.5" height="5.5" rx="1.25"/>' +
+    '<path d="M2 4V2.75c0-.4.35-.75.75-.75H4"/><path d="M12 2h1.25c.4 0 .75.35.75.75V4"/>' +
+    '<path d="M14 12v1.25c0 .4-.35.75-.75.75H12"/><path d="M4 14H2.75c-.4 0-.75-.35-.75-.75V12"/>',
+  window: '<rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2"/><path d="M1.75 6h12.5"/>',
   devices:
     '<rect x="1.75" y="3" width="8.5" height="7" rx="1.25"/><path d="M4.25 12.75h3.5"/>' +
     '<rect x="11" y="6" width="3.5" height="7.25" rx="1"/>',

@@ -4,15 +4,15 @@
   "source": { "name": "recipe-drawer.png", "width": 2880, "height": 1800 },
   "secondary": null,
   "layout": { "kind": "single", "gap": 48, "phoneScale": 80, "split": 50 },
-  "frame": { "aspect": "auto", "padding": 140, "radius": 18, "shadow": 60 },
-  "backdrop": { "kind": "preset", "id": "stone" },
-  "blurs": [{ "id": "blur-1", "x": 270, "y": 1420, "w": 130, "h": 60, "strength": 12 }],
+  "frame": { "aspect": "auto", "padding": 140, "radius": 18, "shadow": 60, "style": "glass" },
+  "backdrop": { "kind": "preset", "id": "sunset-ember", "grain": 8 },
+  "blurs": [{ "id": "blur-1", "x": 270, "y": 1420, "w": 130, "h": 60, "strength": 12, "mode": "solid" }],
   "annotations": [
-    { "id": "note-1", "kind": "callout", "x": 2701, "y": 104 },
-    { "id": "note-2", "kind": "arrow", "x1": 2660, "y1": 100, "x2": 2462, "y2": 86 },
-    { "id": "note-3", "kind": "callout", "x": 2040, "y": 1180 },
-    { "id": "note-4", "kind": "callout", "x": 2648, "y": 1752 }
+    { "id": "note-1", "kind": "spotlight", "x": 2044, "y": 90, "w": 836, "h": 1710 },
+    { "id": "note-2", "kind": "text", "x": 1180, "y": 150, "text": "Every setting, as plain JSON", "color": "#18181b", "pill": "light" },
+    { "id": "note-3", "kind": "arrow", "x1": 1895, "y1": 190, "x2": 2030, "y2": 310, "cx": 1995, "cy": 205, "color": "#ffffff" },
+    { "id": "note-4", "kind": "callout", "x": 2648, "y": 1690, "color": "#ff4d4f" }
   ],
-  "annotationStyle": { "color": "#e5484d", "size": 34 },
+  "annotationStyle": { "color": "#ff4d4f", "size": 34, "dim": 60 },
   "output": { "format": "png", "scale": 1 }
 }

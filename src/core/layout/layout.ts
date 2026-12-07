@@ -5,6 +5,7 @@ import {
   type LayoutKind,
   type LayoutSettings,
 } from '../recipe/schema';
+import { chromeOuterSize, mainChrome, phoneCardChrome, type Chrome } from '../frame/chrome';
 import { aspectRatio } from './aspect';
 
 /** The optional second screenshot and how it is arranged with the main one. */
@@ -26,7 +27,7 @@ export interface Layout {
   canvas: Size;
   /** Where the main screenshot sits inside the canvas, in 1x layout units. */
   image: Rect;
-  /** Corner radius after clamping to half the shorter image side, in layout units. */
+  /** Corner radius of the main screenshot (a phone bezel sets its own), in layout units. */
   radius: number;
   /** Rendered size in real pixels (canvas times scale). */
   output: Size;
@@ -43,6 +44,16 @@ export interface Layout {
   secondaryRadius: number;
   /** Before / After: divider position measured from the left edge of the card, in layout units. */
   splitX: number | null;
+  /**
+   * The main card including its chrome (title bar, glass rim, bezel), in
+   * layout units. The same rectangle as `image` for a plain card.
+   */
+  window: Rect;
+  /** What is drawn around the main screenshot. */
+  chrome: Chrome;
+  /** The phone card including its chrome, when there is a phone card. */
+  secondaryWindow: Rect | null;
+  secondaryChrome: Chrome | null;
 }
 
 function wholeSide(value: number): number {
@@ -89,16 +100,23 @@ export function computeLayout(
       ? { width: wholeSide(multi.secondary.width), height: wholeSide(multi.secondary.height) }
       : null;
 
+  const chrome = mainChrome(frame, { width, height }, kind);
+  const main = chromeOuterSize({ width, height }, chrome);
+
   // The artwork group: everything that padding and the aspect ratio wrap around.
-  let groupW = width;
-  let groupH = height;
+  let groupW = main.width;
+  let groupH = main.height;
   let gap = 0;
   let phone: Size | null = null;
+  let phoneChrome: Chrome | null = null;
+  let phoneOuter: Size | null = null;
   if (kind === 'desktop-phone' && secondarySource && multi) {
     phone = phoneCardSize(height, secondarySource, multi.layout.phoneScale);
+    phoneChrome = phoneCardChrome(frame, phone);
+    phoneOuter = chromeOuterSize(phone, phoneChrome);
     gap = Math.round(clamp(multi.layout.gap, LIMITS.layoutGap.min, LIMITS.layoutGap.max));
-    groupW = width + gap + phone.width;
-    groupH = Math.max(height, phone.height);
+    groupW = main.width + gap + phoneOuter.width;
+    groupH = Math.max(main.height, phoneOuter.height);
   }
 
   const innerW = groupW + padding * 2;
@@ -117,19 +135,27 @@ export function computeLayout(
 
   const groupX = Math.floor((canvasW - groupW) / 2);
   const groupY = Math.floor((canvasH - groupH) / 2);
-  const image: Rect = {
+  const outer: Rect = {
     x: groupX,
-    y: groupY + Math.floor((groupH - height) / 2),
-    w: width,
-    h: height,
+    y: groupY + Math.floor((groupH - main.height) / 2),
+    w: main.width,
+    h: main.height,
   };
+  const image: Rect = { x: outer.x + chrome.left, y: outer.y + chrome.top, w: width, h: height };
 
   let secondary: Rect | null = null;
+  let secondaryWindow: Rect | null = null;
   let splitX: number | null = null;
-  if (phone) {
+  if (phone && phoneChrome && phoneOuter) {
+    secondaryWindow = {
+      x: groupX + main.width + gap,
+      y: groupY + Math.floor((groupH - phoneOuter.height) / 2),
+      w: phoneOuter.width,
+      h: phoneOuter.height,
+    };
     secondary = {
-      x: groupX + width + gap,
-      y: groupY + Math.floor((groupH - phone.height) / 2),
+      x: secondaryWindow.x + phoneChrome.left,
+      y: secondaryWindow.y + phoneChrome.top,
       w: phone.width,
       h: phone.height,
     };
@@ -144,12 +170,20 @@ export function computeLayout(
     scale,
     canvas: { width: canvasW, height: canvasH },
     image,
-    radius: clamp(frame.radius, 0, Math.min(width, height) / 2),
+    radius: chrome.innerRadius,
     output: { width: Math.round(canvasW * scale), height: Math.round(canvasH * scale) },
     kind,
     secondarySource,
     secondary,
-    secondaryRadius: secondary ? clamp(frame.radius, 0, Math.min(secondary.w, secondary.h) / 2) : 0,
+    secondaryRadius: phoneChrome
+      ? phoneChrome.innerRadius
+      : secondary
+        ? clamp(frame.radius, 0, Math.min(secondary.w, secondary.h) / 2)
+        : 0,
     splitX,
+    window: outer,
+    chrome,
+    secondaryWindow,
+    secondaryChrome: phoneChrome,
   };
 }

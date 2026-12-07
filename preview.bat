@@ -31,6 +31,8 @@ echo.
 echo  Starting Oxberry. Your browser will open in a moment.
 echo  Everything runs on this computer. Close this window to stop it.
 echo.
-call npm run dev -- --open
+rem --bypass-lock: Vite 8 refuses to start a second dev server for the same
+rem project. With it, a second double-click simply opens on the next free port.
+call npm run dev -- --open --bypass-lock
 if errorlevel 1 pause
 endlocal

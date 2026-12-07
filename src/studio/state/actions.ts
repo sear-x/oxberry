@@ -6,6 +6,7 @@ import {
   clampAnnotationToBounds,
   clampPointToBounds,
   clampRectToSource,
+  DEFAULT_SPOTLIGHT_DIM,
   fitRecipeToSources,
   LIMITS,
   nextAnnotationId,
@@ -16,6 +17,7 @@ import {
   type Annotation,
   type AnnotationStyle,
   type Backdrop,
+  type BlurMode,
   type BlurRegion,
   type BlurTarget,
   type FrameSettings,
@@ -25,6 +27,7 @@ import {
   type Point,
   type Rect,
   type SourceInfo,
+  type TextPill,
 } from '../../core';
 import { currentLayout, type LoadedImage, type Store, type StudioState } from './store';
 import { INITIAL_VIEW } from './viewport';
@@ -153,16 +156,41 @@ export function setLayout(store: Store, patch: Partial<LayoutSettings>): void {
 }
 
 export function setFrame(store: Store, patch: Partial<FrameSettings>): void {
+  // Picking an aspect, a style or the bezel is a step of its own; sliders and typing merge.
+  const discrete = patch.aspect !== undefined || patch.style !== undefined || patch.phoneBezel !== undefined;
   store.updateRecipe((recipe) => ({ ...recipe, frame: { ...recipe.frame, ...patch } }), {
-    key: patch.aspect === undefined ? patchKey('frame', patch) : undefined,
+    key: discrete ? undefined : patchKey('frame', patch),
   });
 }
 
 export function setBackdrop(store: Store, backdrop: Backdrop): void {
   // Dragging inside the colour picker sends a stream of colours: one step.
-  store.updateRecipe((recipe) => ({ ...recipe, backdrop }), {
-    key: backdrop.kind === 'color' ? 'backdrop.color' : undefined,
-  });
+  // The grain setting belongs to the look, so it carries over to the new backdrop.
+  store.updateRecipe(
+    (recipe) => {
+      if (backdrop.kind === 'transparent') return { ...recipe, backdrop };
+      const grain = backdrop.grain ?? backdropGrain(recipe.backdrop);
+      const { grain: _dropped, ...plain } = backdrop;
+      return { ...recipe, backdrop: grain > 0 ? { ...plain, grain } : plain };
+    },
+    { key: backdrop.kind === 'color' ? 'backdrop.color' : undefined },
+  );
+}
+
+/** Film grain of a backdrop in percent (a transparent one has none). */
+export function backdropGrain(backdrop: Backdrop): number {
+  return backdrop.kind === 'transparent' ? 0 : (backdrop.grain ?? 0);
+}
+
+export function setBackdropGrain(store: Store, grain: number): void {
+  store.updateRecipe(
+    (recipe) => {
+      if (recipe.backdrop.kind === 'transparent') return recipe;
+      const { grain: _dropped, ...plain } = recipe.backdrop;
+      return { ...recipe, backdrop: grain > 0 ? { ...plain, grain } : plain };
+    },
+    { key: 'backdrop.grain' },
+  );
 }
 
 export function setOutput(store: Store, patch: Partial<OutputSettings>): void {
@@ -190,7 +218,7 @@ function strengthFactor(state: StudioState, target: BlurTarget): number {
  */
 export function addBlur(store: Store, rect: Rect, target: BlurTarget = 'primary'): string | null {
   const state = store.state;
-  const { recipe, lastBlurStrength } = state;
+  const { recipe, lastBlurStrength, lastBlurMode } = state;
   const layout = currentLayout(state);
   const space = layout ? blurSpace(layout, target) : null;
   if (!space || recipe.blurs.length >= LIMITS.maxBlurs) return null;
@@ -200,6 +228,7 @@ export function addBlur(store: Store, rect: Rect, target: BlurTarget = 'primary'
     id,
     ...clampRectToSource(rect, space.source),
     strength: blurRadiusForStrength(lastBlurStrength * strengthFactor(state, target)),
+    ...(lastBlurMode !== 'blur' ? { mode: lastBlurMode } : {}),
     ...(target === 'secondary' ? { target } : {}),
   };
   store.updateRecipe((current) => ({ ...current, blurs: [...current.blurs, region] }), {
@@ -230,6 +259,21 @@ export function setBlurStrength(store: Store, id: string, strength: number): voi
       blurs: recipe.blurs.map((blur) => (blur.id === id ? { ...blur, strength: value } : blur)),
     }),
     { key: `blur:${id}:strength`, patch: { lastBlurStrength: remembered } },
+  );
+}
+
+/** Switches one box between blur, mosaic and solid bar, and remembers the choice for the next box. */
+export function setBlurMode(store: Store, id: string, mode: BlurMode): void {
+  store.updateRecipe(
+    (recipe) => ({
+      ...recipe,
+      blurs: recipe.blurs.map((blur) => {
+        if (blur.id !== id) return blur;
+        const { mode: _dropped, ...plain } = blur;
+        return mode === 'blur' ? plain : { ...plain, mode };
+      }),
+    }),
+    { patch: { lastBlurMode: mode } },
   );
 }
 
@@ -284,6 +328,70 @@ export function addArrow(store: Store, tail: Point, head: Point): string | null 
   }));
 }
 
+/**
+ * Drops a text label with its top-left corner at `point` (main-screenshot
+ * pixels) and selects it. Returns its id, or null at the limit.
+ */
+export function addText(store: Store, point: Point, text: string): string | null {
+  const pill = store.state.lastTextPill;
+  return addAnnotation(store, (id, style) => ({
+    id,
+    kind: 'text',
+    x: point.x,
+    y: point.y,
+    text: text.slice(0, LIMITS.textLength),
+    color: style.color,
+    size: style.size,
+    ...(pill ? { pill } : {}),
+  }));
+}
+
+/** Adds a spotlight region (main-screenshot pixels) and selects it. */
+export function addSpotlight(store: Store, rect: Rect): string | null {
+  return addAnnotation(store, (id) => ({ id, kind: 'spotlight', ...rect }));
+}
+
+export function setTextContent(store: Store, id: string, text: string): void {
+  const clean = text.replace(/[\r\n\t]+/g, ' ').slice(0, LIMITS.textLength);
+  store.updateRecipe(
+    (recipe) => ({
+      ...recipe,
+      annotations: recipe.annotations.map((note) => (note.id === id && note.kind === 'text' ? { ...note, text: clean } : note)),
+    }),
+    { key: `note:${id}:text` },
+  );
+}
+
+/** Sets the backing of one text label (or, with no id, of the next new one). */
+export function setTextPill(store: Store, id: string | null, pill: TextPill | null): void {
+  if (id === null) {
+    store.set({ lastTextPill: pill });
+    return;
+  }
+  store.updateRecipe(
+    (recipe) => ({
+      ...recipe,
+      annotations: recipe.annotations.map((note) => {
+        if (note.id !== id || note.kind !== 'text') return note;
+        const { pill: _dropped, ...plain } = note;
+        return pill ? { ...plain, pill } : plain;
+      }),
+    }),
+    { patch: { lastTextPill: pill } },
+  );
+}
+
+/** How dark spotlights make the rest of the shot, in percent. One setting for the whole recipe. */
+export function setSpotlightDim(store: Store, dim: number): void {
+  store.updateRecipe(
+    (recipe) => {
+      const { dim: _dropped, ...plain } = recipe.annotationStyle;
+      return { ...recipe, annotationStyle: dim === DEFAULT_SPOTLIGHT_DIM ? plain : { ...plain, dim } };
+    },
+    { key: 'annotationStyle.dim' },
+  );
+}
+
 /** Replaces one annotation (a move or an endpoint drag). */
 export function setAnnotation(store: Store, next: Annotation): void {
   const bounds = noteBounds(store.state);
@@ -321,7 +429,10 @@ export function setNoteStyle(store: Store, id: string | null, patch: Partial<Ann
   store.updateRecipe(
     (recipe) => ({
       ...recipe,
-      annotations: recipe.annotations.map((note) => (note.id === id ? { ...note, ...patch } : note)),
+      // A spotlight has no colour or size of its own.
+      annotations: recipe.annotations.map((note) =>
+        note.id === id && note.kind !== 'spotlight' ? { ...note, ...patch } : note,
+      ),
     }),
     { key: `note:${id}:${patchKey('style', patch)}`, patch: { lastNoteStyle } },
   );

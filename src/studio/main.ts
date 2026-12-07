@@ -8,6 +8,7 @@ import './styles/shell.css';
 import { Exporter } from './io/exporter';
 import { isImageFile, pickFile } from './io/files';
 import { decodeImage, installImageInput, loadSampleImage, type ImageOrigin } from './io/imageInput';
+import { labelFont } from '../core';
 import { Compositor } from './render/compositor';
 import { clearShot, hasEdits, loadImage, loadSecondary } from './state/actions';
 import { Store, type LoadedImage } from './state/store';
@@ -98,7 +99,7 @@ function boot(root: HTMLElement): void {
   const clear = () => {
     const state = store.state;
     if (!state.image) return;
-    const question = 'Clear this shot? Its blur boxes, pins and arrows will be removed. This cannot be undone.';
+    const question = 'Clear this shot? Its redaction boxes and annotations will be removed. This cannot be undone.';
     if (hasEdits(state) && !window.confirm(question)) return;
     clearShot(store);
     toast.show('Cleared. Your layout, frame and backdrop are kept.', 'ok');
@@ -119,6 +120,13 @@ function boot(root: HTMLElement): void {
   stage.el.append(toast.el);
   const workspace = h('div', { class: 'workspace' }, [stage.el, inspector, drawer.el]);
   root.append(h('div', { class: 'app' }, [topBar, workspace]));
+
+  // Labels are drawn on the canvas with the UI font. A canvas does not wait
+  // for web fonts, so paint again once the font is really there.
+  void document.fonts.load(labelFont(16)).then(() => {
+    compositor.invalidate();
+    stage.redraw();
+  });
 
   installShortcuts(store, { onOpenImage: () => void chooseImage() });
   installImageInput(stage.el, SECONDARY_SLOT_ATTR, {

@@ -6,13 +6,18 @@ import {
   History,
   layoutForRecipe,
   type AnnotationStyle,
+  type BlurMode,
   type Layout,
   type OxberryRecipe,
   type SourceInfo,
+  type TextPill,
 } from '../../core';
 import { INITIAL_VIEW, type ViewState } from './viewport';
 
-export type Tool = 'select' | 'blur' | 'callout' | 'arrow';
+/** Electric Blue from the annotation palette. */
+const NEW_NOTE_COLOR = '#3b82f6';
+
+export type Tool = 'select' | 'blur' | 'callout' | 'arrow' | 'text' | 'spotlight';
 
 /** The one item being edited on the stage and in the inspector. */
 export interface Selection {
@@ -53,8 +58,12 @@ export interface StudioState {
   estimate: SizeEstimate;
   /** Strength given to the next new blur box (remembers the last one you set). */
   lastBlurStrength: number;
-  /** Colour and size given to the next new pin or arrow (remembers the last ones you used). */
+  /** How the next new redaction box hides things (remembers the last mode you picked). */
+  lastBlurMode: BlurMode;
+  /** Colour and size given to the next new pin, arrow or label (remembers the last ones you used). */
   lastNoteStyle: AnnotationStyle;
+  /** Backing given to the next new text label, or null for bare text. */
+  lastTextPill: TextPill | null;
   /** Whether Undo / Redo have anything to do. Kept in step by the store. */
   history: HistoryFlags;
 }
@@ -85,7 +94,10 @@ export function createInitialState(): StudioState {
     drawerOpen: false,
     estimate: { bytes: null, stale: false },
     lastBlurStrength: DEFAULT_BLUR_STRENGTH,
-    lastNoteStyle: { ...DEFAULT_ANNOTATION_STYLE },
+    lastBlurMode: 'blur',
+    // New annotations start in the palette's blue; older recipes keep their own default.
+    lastNoteStyle: { color: NEW_NOTE_COLOR, size: DEFAULT_ANNOTATION_STYLE.size },
+    lastTextPill: 'dark',
     history: { canUndo: false, canRedo: false },
   };
 }

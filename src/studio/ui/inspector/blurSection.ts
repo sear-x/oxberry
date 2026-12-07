@@ -1,11 +1,40 @@
-import { LIMITS, type BlurRegion, type LayoutKind } from '../../../core';
-import { removeBlur, setBlurStrength } from '../../state/actions';
+import { LIMITS, type BlurMode, type BlurRegion, type LayoutKind } from '../../../core';
+import { removeBlur, setBlurMode, setBlurStrength } from '../../state/actions';
 import type { Store, StudioState } from '../../state/store';
 import { createButton } from '../controls/button';
+import { createSegmented } from '../controls/segmented';
 import { createSlider } from '../controls/slider';
 import { h } from '../dom';
 import { icon } from '../icons';
 import { createSection } from './section';
+
+const MODES: readonly { value: BlurMode; label: string; title: string; name: string; note: string }[] = [
+  {
+    value: 'blur',
+    label: 'Blur',
+    title: 'A soft blur',
+    name: 'Blur',
+    note: 'Blur is baked into the exported pixels. The original is never saved or uploaded.',
+  },
+  {
+    value: 'pixelate',
+    label: 'Pixelate',
+    title: 'Mosaic blocks',
+    name: 'Pixelate',
+    note: 'Mosaic blocks are baked into the exported pixels. Use big blocks, or Solid, for short secrets.',
+  },
+  {
+    value: 'solid',
+    label: 'Solid',
+    title: 'An opaque bar. Nothing under it can be recovered.',
+    name: 'Solid',
+    note: 'A solid bar replaces the pixels completely. Nothing under it can be recovered.',
+  },
+];
+
+function modeOf(blur: BlurRegion): (typeof MODES)[number] {
+  return MODES.find((mode) => mode.value === (blur.mode ?? 'blur')) ?? MODES[0]!;
+}
 
 /** What the second screenshot is called in each layout, for boxes that hide part of it. */
 const SECOND_IMAGE_NAMES: Record<LayoutKind, string> = {
@@ -26,18 +55,28 @@ export function createBlurSection(store: Store): HTMLElement {
   const hint = h('p', { class: 'insp-hint' }, [
     'Press',
     h('span', { class: 'kbd', text: 'B' }),
-    'and drag over sensitive text',
+    'and drag over sensitive text. Blur, pixelate or black it out.',
   ]);
   const list = h('div', { class: 'item-list' });
 
-  // Detail for the selected box: strength and exact position.
+  // Detail for the selected box: how it hides, how strongly, and its exact position.
+  const mode = createSegmented<BlurMode>({
+    label: 'Redaction mode',
+    value: store.state.lastBlurMode,
+    options: MODES,
+    onChange: (value) => {
+      const id = selectedBlurId(store.state);
+      const current = store.state.recipe.blurs.find((blur) => blur.id === id);
+      if (id && current && (current.mode ?? 'blur') !== value) setBlurMode(store, id, value);
+    },
+  });
   const strength = createSlider({
     label: 'Strength',
     unit: 'px',
     min: LIMITS.blurStrength.min,
     max: LIMITS.blurStrength.max,
     value: store.state.lastBlurStrength,
-    title: 'Blur radius, in pixels of the screenshot the box is on',
+    title: 'Blur radius, or mosaic block size, in pixels of the screenshot the box is on',
     onChange: (value) => {
       const id = selectedBlurId(store.state);
       if (id) setBlurStrength(store, id, value);
@@ -49,15 +88,12 @@ export function createBlurSection(store: Store): HTMLElement {
     return { label, value, el: h('div', { class: 'xywh__cell mono' }, [h('span', { text: label }), value]) };
   });
   const xywh = h('div', { class: 'xywh', title: 'Position and size in screenshot pixels' }, cells.map((cell) => cell.el));
-  const note = h('p', {
-    class: 'insp-note',
-    text: 'Blur is baked into the exported pixels. The original is never saved or uploaded.',
-  });
-  const detail = h('div', { class: 'item-detail' }, [strength.el, xywh, note]);
+  const note = h('p', { class: 'insp-note' });
+  const detail = h('div', { class: 'item-detail' }, [h('div', { class: 'field' }, [mode.el]), strength.el, xywh, note]);
 
   const section = createSection('Privacy Blur', [hint, list, detail]);
 
-  const rows = new Map<string, { row: HTMLElement; dims: HTMLElement }>();
+  const rows = new Map<string, { row: HTMLElement; dims: HTMLElement; name: HTMLElement }>();
   let signature = '';
 
   const rebuild = (blurs: readonly BlurRegion[], secondName: string) => {
@@ -67,14 +103,15 @@ export function createBlurSection(store: Store): HTMLElement {
       const dims = h('span', { class: 'item-row__dims mono' });
       // Says which screenshot the box hides when it is not the main one.
       const where = blur.target === 'secondary' ? h('span', { class: 'item-row__tag', text: secondName }) : null;
-      const main = h('button', { class: 'item-row__main', type: 'button', title: 'Select this blur box' }, [
+      const name = h('span', { text: `${modeOf(blur).name} ${index + 1}` });
+      const main = h('button', { class: 'item-row__main', type: 'button', title: 'Select this redaction box' }, [
         icon('blur', 14),
-        h('span', { class: 'item-row__name' }, [`Blur ${index + 1}`, where]),
+        h('span', { class: 'item-row__name' }, [name, where]),
         dims,
       ]);
       main.addEventListener('click', () => store.set({ selection: { kind: 'blur', id: blur.id } }));
       const remove = createButton({
-        label: `Delete blur ${index + 1}`,
+        label: `Delete redaction box ${index + 1}`,
         icon: 'close',
         iconOnly: true,
         size: 'small',
@@ -82,7 +119,7 @@ export function createBlurSection(store: Store): HTMLElement {
         onClick: () => removeBlur(store, blur.id),
       });
       const row = h('div', { class: 'item-row' }, [main, remove]);
-      rows.set(blur.id, { row, dims });
+      rows.set(blur.id, { row, dims, name });
       list.append(row);
     });
   };
@@ -101,12 +138,13 @@ export function createBlurSection(store: Store): HTMLElement {
       rebuild(blurs, secondName);
     }
 
-    for (const blur of blurs) {
+    blurs.forEach((blur, index) => {
       const entry = rows.get(blur.id);
-      if (!entry) continue;
+      if (!entry) return;
+      entry.name.textContent = `${modeOf(blur).name} ${index + 1}`;
       entry.dims.textContent = dimsText(blur);
       entry.row.dataset.selected = String(blur.id === selectedId);
-    }
+    });
 
     const selected = blurs.find((blur) => blur.id === selectedId) ?? null;
     hint.hidden = blurs.length > 0;
@@ -115,6 +153,10 @@ export function createBlurSection(store: Store): HTMLElement {
     section.meta.textContent = blurs.length > 0 ? String(blurs.length) : '';
 
     if (selected) {
+      const how = modeOf(selected);
+      mode.set(how.value);
+      note.textContent = how.note;
+      strength.el.hidden = how.value === 'solid';
       strength.set(selected.strength);
       const values = [selected.x, selected.y, selected.w, selected.h];
       cells.forEach((cell, index) => {

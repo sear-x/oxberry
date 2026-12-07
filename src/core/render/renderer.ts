@@ -1,33 +1,24 @@
+import { paintGrain } from '../backdrop/grain';
 import { getBackdropPreset, linearGradientLine, type BackdropPaint } from '../backdrop/presets';
 import { BLUR_PASSES, boxBlurRGBA } from '../blur/boxBlur';
+import { pixelateRGBA, pixelBlockForStrength } from '../blur/pixelate';
 import { blurRadiusForStrength, expandWithinSource, intersectWithSource } from '../blur/geometry';
 import type { Rect, Size } from '../geometry';
 import { contentRectToBox, coverCrop, coverFit } from '../layout/fitCover';
 import { computeLayout, type Layout } from '../layout/layout';
-import type { Backdrop, BlurRegion, OxberryRecipe } from '../recipe/schema';
+import type { Backdrop, BlurMode, BlurRegion, OxberryRecipe } from '../recipe/schema';
 import { drawAnnotations } from './annotations';
-import type { BlurPatch, Canvas2DLike, RenderEnv, RenderSource, ScratchSurface } from './types';
+import { buildCard, drawCardWithShadow, paintGlassRim, shadowLayers } from './frame';
+import { roundedRectPath } from './paths';
+import { drawSpotlights } from './spotlight';
+import type { BlurPatch, Canvas2DLike, RenderEnv, RenderSource } from './types';
 
 /** Before / After divider, in 1x layout pixels. */
 const DIVIDER_WIDTH = 2;
 const DIVIDER_COLOR = 'rgba(255, 255, 255, 0.92)';
 
-export interface ShadowParams {
-  blur: number;
-  offsetY: number;
-  color: string;
-}
-
-/** Maps the 0-100 shadow setting to real shadow values in output pixels. Null means no shadow. */
-export function shadowParams(shadow: number, scale: number): ShadowParams | null {
-  if (!(shadow > 0)) return null;
-  const t = Math.min(1, shadow / 100);
-  return {
-    blur: (12 + 68 * t) * scale,
-    offsetY: (4 + 28 * t) * scale,
-    color: `rgba(0, 0, 0, ${(0.2 + 0.4 * t).toFixed(3)})`,
-  };
-}
+/** Fill of a `solid` redaction box: an opaque bar that nothing can be recovered from. */
+export const SOLID_REDACTION_COLOR = '#0b0c0e';
 
 function paint(ctx: Canvas2DLike, def: BackdropPaint, width: number, height: number): void {
   switch (def.type) {
@@ -62,39 +53,33 @@ function paint(ctx: Canvas2DLike, def: BackdropPaint, width: number, height: num
   }
 }
 
-export function paintBackdrop(ctx: Canvas2DLike, backdrop: Backdrop, width: number, height: number): void {
+/**
+ * Paints the backdrop over the whole canvas, then its film grain. `env` is
+ * only needed for grain; without it the backdrop is painted smooth.
+ */
+export function paintBackdrop(
+  ctx: Canvas2DLike,
+  backdrop: Backdrop,
+  width: number,
+  height: number,
+  env?: RenderEnv,
+): void {
   switch (backdrop.kind) {
     case 'transparent':
       return;
     case 'color':
       paint(ctx, { type: 'solid', color: backdrop.hex }, width, height);
-      return;
+      break;
     case 'preset':
       paint(ctx, getBackdropPreset(backdrop.id).paint, width, height);
-      return;
+      break;
   }
-}
-
-export function roundedRectPath(ctx: Canvas2DLike, rect: Rect, radius: number): void {
-  const r = Math.max(0, Math.min(radius, rect.w / 2, rect.h / 2));
-  const right = rect.x + rect.w;
-  const bottom = rect.y + rect.h;
-  ctx.beginPath();
-  ctx.moveTo(rect.x + r, rect.y);
-  ctx.lineTo(right - r, rect.y);
-  ctx.arcTo(right, rect.y, right, rect.y + r, r);
-  ctx.lineTo(right, bottom - r);
-  ctx.arcTo(right, bottom, right - r, bottom, r);
-  ctx.lineTo(rect.x + r, bottom);
-  ctx.arcTo(rect.x, bottom, rect.x, bottom - r, r);
-  ctx.lineTo(rect.x, rect.y + r);
-  ctx.arcTo(rect.x, rect.y, rect.x + r, rect.y, r);
-  ctx.closePath();
+  if (env && backdrop.grain) paintGrain(ctx, backdrop.grain, width, height, env);
 }
 
 /** `tag` separates the two source images, which can hold boxes with the same numbers. */
-function blurKey(tag: string, box: Rect, radius: number): string {
-  return `${tag}:${box.x}:${box.y}:${box.w}:${box.h}:${radius}`;
+function patchKey(tag: string, mode: BlurMode, box: Rect, amount: number): string {
+  return `${tag}:${mode}:${box.x}:${box.y}:${box.w}:${box.h}:${amount}`;
 }
 
 /**
@@ -111,26 +96,47 @@ function makeBlurPatch(source: RenderSource, box: Rect, radius: number, env: Ren
   return { surface, offsetX: box.x - area.x, offsetY: box.y - area.y };
 }
 
+/** Turns one box of the source image into mosaic blocks, at source resolution. */
+function makePixelPatch(source: RenderSource, box: Rect, block: number, env: RenderEnv): BlurPatch {
+  const surface = env.createScratch(box.w, box.h, true);
+  surface.ctx.drawImage(source.image, box.x, box.y, box.w, box.h, 0, 0, box.w, box.h);
+  const pixels = surface.ctx.getImageData(0, 0, box.w, box.h);
+  pixelateRGBA(pixels.data, box.w, box.h, block);
+  surface.ctx.putImageData(pixels, 0, 0);
+  return { surface, offsetX: 0, offsetY: 0 };
+}
+
 /**
- * Blurs `box` (whole pixels of `source`) and draws the result into `dest` on
- * the card. Patches are cached by box and radius.
+ * Hides `box` (whole pixels of `source`) and draws the result into `dest` on
+ * the card, in the region's own mode. Blurred and mosaic patches are cached by
+ * box, mode and strength; a solid bar needs no pixels at all.
  */
-function drawBlurBox(
+function drawRedaction(
   ctx: Canvas2DLike,
   source: RenderSource,
   tag: string,
+  region: BlurRegion,
   box: Rect,
-  radius: number,
   dest: Rect,
   env: RenderEnv,
 ): void {
-  const key = blurKey(tag, box, radius);
+  const mode = region.mode ?? 'blur';
+  if (mode === 'solid') {
+    ctx.fillStyle = SOLID_REDACTION_COLOR;
+    ctx.fillRect(dest.x, dest.y, dest.w, dest.h);
+    return;
+  }
+  const amount = mode === 'pixelate' ? pixelBlockForStrength(region.strength) : blurRadiusForStrength(region.strength);
+  const key = patchKey(tag, mode, box, amount);
   let patch = env.blurCache?.get(key);
   if (!patch) {
-    patch = makeBlurPatch(source, box, radius, env);
+    patch = mode === 'pixelate' ? makePixelPatch(source, box, amount, env) : makeBlurPatch(source, box, amount, env);
     env.blurCache?.set(key, patch);
   }
+  // Mosaic blocks keep hard edges; a blur is scaled smoothly.
+  ctx.imageSmoothingEnabled = mode !== 'pixelate';
   ctx.drawImage(patch.surface.canvas, patch.offsetX, patch.offsetY, box.w, box.h, dest.x, dest.y, dest.w, dest.h);
+  ctx.imageSmoothingEnabled = true;
 }
 
 function isSecondaryBlur(region: BlurRegion): boolean {
@@ -156,7 +162,7 @@ function drawCardBlurs(
     const box = intersectWithSource(region, source);
     if (!box) continue;
     const dest = { x: box.x * kx, y: box.y * ky, w: box.w * kx, h: box.h * ky };
-    drawBlurBox(ctx, source, tag, box, blurRadiusForStrength(region.strength), dest, env);
+    drawRedaction(ctx, source, tag, region, box, dest, env);
   }
 }
 
@@ -193,39 +199,13 @@ function drawAfterHalf(
     if (!box) continue;
     const onCard = contentRectToBox(box, fit);
     const dest = { x: onCard.x * kx, y: onCard.y * ky, w: onCard.w * kx, h: onCard.h * ky };
-    drawBlurBox(ctx, secondary, 's', box, blurRadiusForStrength(region.strength), dest, env);
+    drawRedaction(ctx, secondary, 's', region, box, dest, env);
   }
   ctx.restore();
 
   const thickness = DIVIDER_WIDTH * scale;
   ctx.fillStyle = DIVIDER_COLOR;
   ctx.fillRect(splitPx - thickness / 2, 0, thickness, height);
-}
-
-/**
- * One screenshot as a rounded card at output resolution. `decorate` draws on
- * top of the screenshot while the rounded clip is still active.
- */
-function buildCard(
-  source: RenderSource,
-  width: number,
-  height: number,
-  radius: number,
-  env: RenderEnv,
-  decorate?: (ctx: Canvas2DLike) => void,
-): ScratchSurface {
-  const card = env.createScratch(width, height, false);
-  const ctx = card.ctx;
-
-  ctx.save();
-  roundedRectPath(ctx, { x: 0, y: 0, w: width, h: height }, radius);
-  ctx.clip();
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(source.image, 0, 0, source.width, source.height, 0, 0, width, height);
-  decorate?.(ctx);
-  ctx.restore();
-  return card;
 }
 
 /**
@@ -244,8 +224,8 @@ export function layoutForRecipe(
 }
 
 /**
- * Draws a complete recipe onto `ctx`: backdrop, the screenshot card(s) with
- * their shadow, then annotations. The target canvas must already be
+ * Draws a complete recipe onto `ctx`: backdrop and grain, the screenshot
+ * card(s) with their frame and shadow, the spotlight dim, then annotations. The target canvas must already be
  * `layout.output` pixels in size (call layoutForRecipe first to size it).
  * Returns the layout that was used.
  *
@@ -270,15 +250,19 @@ export function renderRecipe(
 
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, width, height);
-  paintBackdrop(ctx, recipe.backdrop, width, height);
+  paintBackdrop(ctx, recipe.backdrop, width, height, env);
 
   const primaryBlurs = recipe.blurs.filter((region) => !isSecondaryBlur(region));
   const secondaryBlurs = recipe.blurs.filter(isSecondaryBlur);
+  const shadows = shadowLayers(recipe.frame.shadow, scale);
+
+  /** Where a card goes: the screenshot itself inside a glass rim, else the whole window. */
+  const place = (kind: string, window: Rect, screen: Rect): Rect => (kind === 'glass' ? screen : window);
 
   const cardW = layout.image.w * scale;
   const cardH = layout.image.h * scale;
   const splitX = layout.splitX;
-  const card = buildCard(source, cardW, cardH, layout.radius * scale, env, (cardCtx) => {
+  const card = buildCard(source, cardW, cardH, layout.chrome, recipe.frame, scale, env, (cardCtx) => {
     drawCardBlurs(cardCtx, source, 'p', primaryBlurs, cardW, cardH, env);
     if (layout.kind === 'before-after' && secondary && splitX !== null) {
       drawAfterHalf(cardCtx, source, secondary, secondaryBlurs, cardW, cardH, splitX, scale, env);
@@ -286,24 +270,45 @@ export function renderRecipe(
   });
 
   ctx.save();
-  const shadow = shadowParams(recipe.frame.shadow, scale);
-  if (shadow) {
-    ctx.shadowColor = shadow.color;
-    ctx.shadowBlur = shadow.blur;
-    ctx.shadowOffsetX = 0;
-    ctx.shadowOffsetY = shadow.offsetY;
+  if (layout.chrome.kind === 'glass') {
+    const rim = layout.window;
+    paintGlassRim(
+      ctx,
+      { x: rim.x * scale, y: rim.y * scale, w: rim.w * scale, h: rim.h * scale },
+      layout.chrome.outerRadius * scale,
+      scale,
+    );
   }
-  ctx.drawImage(card.canvas, layout.image.x * scale, layout.image.y * scale);
-  if (layout.kind === 'desktop-phone' && secondary && layout.secondary) {
+  const mainAt = place(layout.chrome.kind, layout.window, layout.image);
+  drawCardWithShadow(ctx, card, mainAt.x * scale, mainAt.y * scale, shadows);
+
+  if (
+    layout.kind === 'desktop-phone' &&
+    secondary &&
+    layout.secondary &&
+    layout.secondaryWindow &&
+    layout.secondaryChrome
+  ) {
     const phoneW = layout.secondary.w * scale;
     const phoneH = layout.secondary.h * scale;
-    const phone = buildCard(secondary, phoneW, phoneH, layout.secondaryRadius * scale, env, (cardCtx) =>
+    const phone = buildCard(secondary, phoneW, phoneH, layout.secondaryChrome, recipe.frame, scale, env, (cardCtx) =>
       drawCardBlurs(cardCtx, secondary, 's', secondaryBlurs, phoneW, phoneH, env),
     );
-    ctx.drawImage(phone.canvas, layout.secondary.x * scale, layout.secondary.y * scale);
+    if (layout.secondaryChrome.kind === 'glass') {
+      const rim = layout.secondaryWindow;
+      paintGlassRim(
+        ctx,
+        { x: rim.x * scale, y: rim.y * scale, w: rim.w * scale, h: rim.h * scale },
+        layout.secondaryChrome.outerRadius * scale,
+        scale,
+      );
+    }
+    const phoneAt = place(layout.secondaryChrome.kind, layout.secondaryWindow, layout.secondary);
+    drawCardWithShadow(ctx, phone, phoneAt.x * scale, phoneAt.y * scale, shadows);
   }
   ctx.restore();
 
+  drawSpotlights(ctx, recipe, layout, env);
   drawAnnotations(ctx, recipe, layout);
   return layout;
 }

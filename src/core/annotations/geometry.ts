@@ -1,5 +1,5 @@
 import { clamp, type Point, type Rect, type Size } from '../geometry';
-import type { Annotation, AnnotationStyle, ArrowAnnotation } from '../recipe/schema';
+import { LIMITS, type Annotation, type AnnotationStyle, type ArrowAnnotation } from '../recipe/schema';
 
 /** Next free "note-N" id for a list of annotations. */
 export function nextAnnotationId(annotations: readonly Annotation[]): string {
@@ -43,30 +43,72 @@ export function clampPointToBounds(point: Point, bounds: Rect): Point {
   };
 }
 
+/** A rectangle snapped to whole pixels and kept inside `bounds`, at least `minSize` on each side. */
+export function clampRectToBounds(rect: Rect, bounds: Rect, minSize: number): Rect {
+  const w = clamp(Math.round(rect.w), Math.min(minSize, Math.floor(bounds.w)), Math.floor(bounds.w));
+  const h = clamp(Math.round(rect.h), Math.min(minSize, Math.floor(bounds.h)), Math.floor(bounds.h));
+  const x = clamp(Math.round(rect.x), Math.ceil(bounds.x), Math.floor(bounds.x + bounds.w) - w);
+  const y = clamp(Math.round(rect.y), Math.ceil(bounds.y), Math.floor(bounds.y + bounds.h) - h);
+  return { x, y, w, h };
+}
+
+/** The bend point of an arrow, or null when it is straight. */
+export function arrowBend(arrow: Pick<ArrowAnnotation, 'cx' | 'cy'>): Point | null {
+  return arrow.cx !== undefined && arrow.cy !== undefined ? { x: arrow.cx, y: arrow.cy } : null;
+}
+
 export function clampAnnotationToBounds(note: Annotation, bounds: Rect): Annotation {
-  if (note.kind === 'callout') {
-    return { ...note, ...clampPointToBounds(note, bounds) };
+  switch (note.kind) {
+    case 'callout':
+    case 'text':
+      return { ...note, ...clampPointToBounds(note, bounds) };
+    case 'spotlight':
+      return { ...note, ...clampRectToBounds(note, bounds, LIMITS.spotlightMinSize) };
+    case 'arrow': {
+      const tail = clampPointToBounds({ x: note.x1, y: note.y1 }, bounds);
+      const head = clampPointToBounds({ x: note.x2, y: note.y2 }, bounds);
+      const bend = arrowBend(note);
+      const mid = bend ? clampPointToBounds(bend, bounds) : null;
+      return { ...note, x1: tail.x, y1: tail.y, x2: head.x, y2: head.y, ...(mid ? { cx: mid.x, cy: mid.y } : {}) };
+    }
   }
-  const tail = clampPointToBounds({ x: note.x1, y: note.y1 }, bounds);
-  const head = clampPointToBounds({ x: note.x2, y: note.y2 }, bounds);
-  return { ...note, x1: tail.x, y1: tail.y, x2: head.x, y2: head.y };
 }
 
 /**
  * Moves an annotation by a delta, keeping it inside `bounds`. An arrow keeps
- * its length and direction: the delta is shortened instead of bending it.
+ * its length, direction and bend, and a spotlight its size: the delta is
+ * shortened instead of deforming them.
  */
 export function moveAnnotationWithin(note: Annotation, dx: number, dy: number, bounds: Rect): Annotation {
-  if (note.kind === 'callout') {
-    return { ...note, ...clampPointToBounds({ x: note.x + dx, y: note.y + dy }, bounds) };
+  switch (note.kind) {
+    case 'callout':
+    case 'text':
+      return { ...note, ...clampPointToBounds({ x: note.x + dx, y: note.y + dy }, bounds) };
+    case 'spotlight':
+      return {
+        ...note,
+        ...clampRectToBounds({ x: note.x + dx, y: note.y + dy, w: note.w, h: note.h }, bounds, LIMITS.spotlightMinSize),
+      };
+    case 'arrow': {
+      const bend = arrowBend(note);
+      const xs = [note.x1, note.x2, ...(bend ? [bend.x] : [])];
+      const ys = [note.y1, note.y2, ...(bend ? [bend.y] : [])];
+      const moveX = Math.round(
+        clamp(dx, Math.ceil(bounds.x) - Math.min(...xs), Math.floor(bounds.x + bounds.w) - Math.max(...xs)),
+      );
+      const moveY = Math.round(
+        clamp(dy, Math.ceil(bounds.y) - Math.min(...ys), Math.floor(bounds.y + bounds.h) - Math.max(...ys)),
+      );
+      return {
+        ...note,
+        x1: note.x1 + moveX,
+        y1: note.y1 + moveY,
+        x2: note.x2 + moveX,
+        y2: note.y2 + moveY,
+        ...(bend ? { cx: bend.x + moveX, cy: bend.y + moveY } : {}),
+      };
+    }
   }
-  const minX = Math.min(note.x1, note.x2);
-  const maxX = Math.max(note.x1, note.x2);
-  const minY = Math.min(note.y1, note.y2);
-  const maxY = Math.max(note.y1, note.y2);
-  const moveX = Math.round(clamp(dx, Math.ceil(bounds.x) - minX, Math.floor(bounds.x + bounds.w) - maxX));
-  const moveY = Math.round(clamp(dy, Math.ceil(bounds.y) - minY, Math.floor(bounds.y + bounds.h) - maxY));
-  return { ...note, x1: note.x1 + moveX, y1: note.y1 + moveY, x2: note.x2 + moveX, y2: note.y2 + moveY };
 }
 
 /* The same three, limited to the main screenshot itself. */
@@ -83,74 +125,107 @@ export function moveAnnotation(note: Annotation, dx: number, dy: number, source:
   return moveAnnotationWithin(note, dx, dy, sourceBounds(source));
 }
 
-/** The colour and size an annotation is drawn with: its own, else the recipe-wide fallback. */
+/**
+ * The colour and size an annotation is drawn with: its own, else the
+ * recipe-wide fallback. A spotlight has neither, so it gets the fallback.
+ */
 export function resolveNoteStyle(note: Annotation, fallback: AnnotationStyle): AnnotationStyle {
+  if (note.kind === 'spotlight') return { color: fallback.color, size: fallback.size };
   return { color: note.color ?? fallback.color, size: note.size ?? fallback.size };
 }
 
+/** The curated annotation colours offered by the studio. Any hex colour is still valid in a recipe. */
+export const NOTE_PALETTE = [
+  { id: 'coral', label: 'Coral', color: '#ff4d4f' },
+  { id: 'blue', label: 'Electric Blue', color: '#3b82f6' },
+  { id: 'emerald', label: 'Emerald', color: '#10b981' },
+  { id: 'violet', label: 'Violet', color: '#8b5cf6' },
+  { id: 'charcoal', label: 'Charcoal', color: '#18181b' },
+  { id: 'white', label: 'White', color: '#ffffff' },
+] as const;
+
 /**
- * Proportions of an arrow. Lengths are multiples of the annotation size unless
- * noted. The head is a swept-back chevron: its barbs sit further from the tip
- * than the point where the shaft joins it, which leaves a notch on each side.
+ * Proportions of an arrow, as multiples of the annotation size. The arrow is a
+ * single round-capped line with an open chevron at the head, so it reads as a
+ * drawn stroke rather than a solid wedge.
  */
 const ARROW = {
-  /** Head length from tip to barbs, and the most of a short arrow it may take up. */
-  headLength: 1.8,
-  headMaxShare: 0.62,
-  /** Half-width at the barbs, as a share of the head length. */
-  headHalf: 0.52,
-  /** How far the shaft joins ahead of the barbs, as a share of the head length. */
-  notch: 0.2,
-  /** Half-width of the shaft where it meets the head, and the most of the head's half-width it may take. */
-  shaftHalf: 0.28,
-  shaftMaxShare: 0.5,
-  /** Floor for the shaft half-width in pixels, so the smallest sizes are not hair-thin. */
-  shaftMinHalf: 2.5,
-  /** Half-width of the tail as a share of the shaft's half-width at the head. */
-  tailTaper: 0.5,
+  /** Line width, and its floor in pixels so the smallest sizes are not hair-thin. */
+  stroke: 0.22,
+  strokeMin: 2,
+  /** Chevron length from tip to barbs, and the most of a short arrow it may take up. */
+  headLength: 1.15,
+  headMaxShare: 0.5,
+  /** Half-width of the chevron at the barbs, as a share of its length. */
+  headHalf: 0.62,
 } as const;
 
+/** Straight-line distance from tail to head. */
 export function arrowLength(arrow: Pick<ArrowAnnotation, 'x1' | 'y1' | 'x2' | 'y2'>): number {
   return Math.hypot(arrow.x2 - arrow.x1, arrow.y2 - arrow.y1);
 }
 
+export interface ArrowShape {
+  tail: Point;
+  tip: Point;
+  /** Control point of the quadratic curve from tail to tip, or null for a straight line. */
+  control: Point | null;
+  /** Line width of the shaft and the chevron. */
+  width: number;
+  /** The two ends of the open chevron; each is joined to the tip by a line. */
+  barbs: readonly [Point, Point];
+}
+
 /**
- * Outline of a solid arrow as seven points: along one side of the shaft, out
- * to the barb, the tip, and back down the other side. `size` is the annotation
- * size; the shaft and head scale from it, and the head shrinks on very short
- * arrows so it never swallows the shaft. The shaft tapers gently from the tail
- * to its full width where it joins the notched head.
- * Returns an empty list for a zero-length arrow.
+ * The strokes that make an arrow. `bend` is a point the shaft passes through
+ * at its middle (null for a straight arrow). `size` is the annotation size;
+ * the line width and chevron scale from it, and the chevron shrinks on very
+ * short arrows. The chevron follows the direction the shaft arrives from, so
+ * it stays aligned on a curve. Returns null for a zero-length arrow.
  */
-export function arrowPolygon(tail: Point, head: Point, size: number): Point[] {
+export function arrowShape(tail: Point, head: Point, bend: Point | null, size: number): ArrowShape | null {
   const length = Math.hypot(head.x - tail.x, head.y - tail.y);
-  if (!(length > 0)) return [];
-  // Unit vector along the arrow and its left-hand normal.
-  const ux = (head.x - tail.x) / length;
-  const uy = (head.y - tail.y) / length;
+  if (!(length > 0)) return null;
+
+  // A quadratic curve through `bend` at its midpoint has this control point.
+  let control: Point | null = bend
+    ? { x: 2 * bend.x - (tail.x + head.x) / 2, y: 2 * bend.y - (tail.y + head.y) / 2 }
+    : null;
+  // Direction the shaft arrives at the tip from.
+  let dx = head.x - (control ? control.x : tail.x);
+  let dy = head.y - (control ? control.y : tail.y);
+  let reach = Math.hypot(dx, dy);
+  if (!(reach > 0)) {
+    control = null;
+    dx = head.x - tail.x;
+    dy = head.y - tail.y;
+    reach = length;
+  }
+  const ux = dx / reach;
+  const uy = dy / reach;
   const nx = -uy;
   const ny = ux;
 
   const headLength = Math.min(size * ARROW.headLength, length * ARROW.headMaxShare);
-  const headHalf = headLength * ARROW.headHalf;
-  const shaftHalf = Math.min(Math.max(size * ARROW.shaftHalf, ARROW.shaftMinHalf), headHalf * ARROW.shaftMaxShare);
-  const tailHalf = shaftHalf * ARROW.tailTaper;
-  // The barbs sit a full head length behind the tip; the shaft joins a little ahead of them.
-  const barbX = head.x - ux * headLength;
-  const barbY = head.y - uy * headLength;
-  const neckBack = headLength * (1 - ARROW.notch);
-  const neckX = head.x - ux * neckBack;
-  const neckY = head.y - uy * neckBack;
+  const half = headLength * ARROW.headHalf;
+  const backX = head.x - ux * headLength;
+  const backY = head.y - uy * headLength;
 
-  return [
-    { x: tail.x + nx * tailHalf, y: tail.y + ny * tailHalf },
-    { x: neckX + nx * shaftHalf, y: neckY + ny * shaftHalf },
-    { x: barbX + nx * headHalf, y: barbY + ny * headHalf },
-    { x: head.x, y: head.y },
-    { x: barbX - nx * headHalf, y: barbY - ny * headHalf },
-    { x: neckX - nx * shaftHalf, y: neckY - ny * shaftHalf },
-    { x: tail.x - nx * tailHalf, y: tail.y - ny * tailHalf },
-  ];
+  return {
+    tail: { x: tail.x, y: tail.y },
+    tip: { x: head.x, y: head.y },
+    control,
+    width: Math.max(size * ARROW.stroke, ARROW.strokeMin),
+    barbs: [
+      { x: backX + nx * half, y: backY + ny * half },
+      { x: backX - nx * half, y: backY - ny * half },
+    ],
+  };
+}
+
+/** The point halfway along an arrow's shaft: its bend point, or the middle of a straight one. */
+export function arrowMidpoint(arrow: ArrowAnnotation): Point {
+  return arrowBend(arrow) ?? { x: (arrow.x1 + arrow.x2) / 2, y: (arrow.y1 + arrow.y2) / 2 };
 }
 
 /** Relative luminance (0 dark to 1 light) of a 6-digit hex colour. */
@@ -166,7 +241,7 @@ export function luminance(hex: string): number {
 export const INK_DARK = '#0e1014';
 export const INK_LIGHT = '#ffffff';
 
-/** The ink (pin number, outline) that stays readable on top of a fill colour. */
+/** The ink (pin number) that stays readable on top of a fill colour. */
 export function contrastInk(hex: string): string {
   return luminance(hex) > 0.45 ? INK_DARK : INK_LIGHT;
 }

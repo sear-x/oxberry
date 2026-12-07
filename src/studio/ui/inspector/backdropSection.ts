@@ -1,7 +1,8 @@
-import { BACKDROP_PRESETS, normalizeHex, type Backdrop } from '../../../core';
-import { setBackdrop } from '../../state/actions';
+import { BACKDROP_PRESETS, LIMITS, normalizeHex, type Backdrop, type BackdropPreset } from '../../../core';
+import { backdropGrain, setBackdrop, setBackdropGrain } from '../../state/actions';
 import type { Store } from '../../state/store';
 import { backdropCss } from '../backdropCss';
+import { createSlider } from '../controls/slider';
 import { h } from '../dom';
 import { createSection } from './section';
 
@@ -17,15 +18,24 @@ export function createBackdropSection(store: Store): HTMLElement {
 
   // Preset swatches plus the transparent checkerboard.
   const swatches: { key: string; button: HTMLButtonElement }[] = [];
-  const grid = h('div', { class: 'swatches', role: 'group', 'aria-label': 'Backdrop presets' });
-
-  for (const preset of BACKDROP_PRESETS) {
+  const swatchFor = (preset: BackdropPreset) => {
     const button = h('button', { class: 'swatch', type: 'button', title: preset.label, 'aria-label': preset.label });
     button.style.background = backdropCss(preset.paint);
     button.addEventListener('click', () => setBackdrop(store, { kind: 'preset', id: preset.id }));
     swatches.push({ key: `preset:${preset.id}`, button });
-    grid.append(button);
-  }
+    return button;
+  };
+  // Rich mesh gradients first, then the quiet ones.
+  const studio = h(
+    'div',
+    { class: 'swatches', role: 'group', 'aria-label': 'Studio backdrops' },
+    BACKDROP_PRESETS.filter((preset) => preset.group === 'studio').map(swatchFor),
+  );
+  const grid = h(
+    'div',
+    { class: 'swatches', role: 'group', 'aria-label': 'Quiet backdrops' },
+    BACKDROP_PRESETS.filter((preset) => preset.group === 'quiet').map(swatchFor),
+  );
 
   const transparent = h('button', {
     class: 'swatch checker',
@@ -88,8 +98,21 @@ export function createBackdropSection(store: Store): HTMLElement {
     hexInput,
   ]);
 
+  const grain = createSlider({
+    label: 'Grain',
+    unit: '%',
+    min: LIMITS.grain.min,
+    max: LIMITS.grain.max,
+    value: backdropGrain(store.state.recipe.backdrop),
+    title: 'Subtle film grain over the backdrop. It keeps gradients from banding.',
+    onChange: (value) => setBackdropGrain(store, value),
+    onCommit: () => store.sealHistory(),
+  });
+
   const update = () => {
     const backdrop = store.state.recipe.backdrop;
+    grain.set(backdropGrain(backdrop));
+    grain.el.hidden = backdrop.kind === 'transparent';
     if (backdrop.kind === 'color') customHex = backdrop.hex;
     const key = backdropKey(backdrop);
     for (const swatch of swatches) swatch.button.setAttribute('aria-pressed', String(swatch.key === key));
@@ -104,5 +127,12 @@ export function createBackdropSection(store: Store): HTMLElement {
   });
   update();
 
-  return createSection('Backdrop', [grid, custom]).el;
+  return createSection('Backdrop', [
+    h('p', { class: 'swatch-label', text: 'Studio' }),
+    studio,
+    h('p', { class: 'swatch-label', text: 'Quiet' }),
+    grid,
+    custom,
+    grain.el,
+  ]).el;
 }

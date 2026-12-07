@@ -1,5 +1,6 @@
 import {
   ASPECT_IDS,
+  BLUR_MODES,
   BLUR_TARGETS,
   BACKDROP_PRESET_IDS,
   DEFAULT_ANNOTATION_STYLE,
@@ -9,11 +10,14 @@ import {
   DEFAULT_NAME,
   DEFAULT_OUTPUT,
   DEFAULT_SOURCE,
+  DEFAULT_SPOTLIGHT_DIM,
+  FRAME_STYLES,
   LAYOUT_KINDS,
   LIMITS,
   OUTPUT_FORMATS,
   OUTPUT_SCALES,
   RECIPE_VERSION,
+  TEXT_PILLS,
   type Annotation,
   type AnnotationStyle,
   type Backdrop,
@@ -123,6 +127,33 @@ function readName(obj: Json, key: string, path: string, fallback: string, issues
   return value;
 }
 
+/** An optional string of at most `max` characters. Absent, or empty, reads as undefined. */
+function readText(obj: Json, key: string, path: string, max: number, issues: RecipeIssue[]): string | undefined {
+  const value = obj[key];
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string') {
+    issues.push({ path: join(path, key), message: 'Must be a string.' });
+    return undefined;
+  }
+  if (value.length > max) {
+    issues.push({ path: join(path, key), message: `Must be at most ${max} characters.` });
+    return undefined;
+  }
+  // One line only: line breaks and tabs become spaces.
+  const flat = value.replace(/[\r\n\t]+/g, ' ');
+  return flat.length > 0 ? flat : undefined;
+}
+
+function readFlag(obj: Json, key: string, path: string, issues: RecipeIssue[]): boolean {
+  const value = obj[key];
+  if (value === undefined) return false;
+  if (typeof value !== 'boolean') {
+    issues.push({ path: join(path, key), message: 'Must be true or false.' });
+    return false;
+  }
+  return value;
+}
+
 /** Returns a lowercase 6-digit hex colour, or null when the text is not a hex colour. */
 export function normalizeHex(text: string): string | null {
   const trimmed = text.trim();
@@ -184,13 +215,27 @@ function parseFrame(value: unknown, issues: RecipeIssue[]): FrameSettings {
     issues.push({ path: 'frame', message: 'Must be an object.' });
     return { ...DEFAULT_FRAME };
   }
-  checkKeys(value, ['aspect', 'padding', 'radius', 'shadow'], 'frame', issues);
+  checkKeys(value, ['aspect', 'padding', 'radius', 'shadow', 'style', 'url', 'phoneBezel'], 'frame', issues);
+  const style = readEnum(value, 'style', 'frame', FRAME_STYLES, 'none', issues);
+  const url = readText(value, 'url', 'frame', LIMITS.textLength, issues);
+  const phoneBezel = readFlag(value, 'phoneBezel', 'frame', issues);
   return {
     aspect: readEnum(value, 'aspect', 'frame', ASPECT_IDS, DEFAULT_FRAME.aspect, issues),
     padding: readNumber(value, 'padding', 'frame', LIMITS.padding, DEFAULT_FRAME.padding, issues),
     radius: readNumber(value, 'radius', 'frame', LIMITS.radius, DEFAULT_FRAME.radius, issues),
     shadow: readNumber(value, 'shadow', 'frame', LIMITS.shadow, DEFAULT_FRAME.shadow, issues),
+    // Defaults are never written out, so older recipes re-save unchanged.
+    ...(style !== 'none' ? { style } : {}),
+    ...(url !== undefined ? { url } : {}),
+    ...(phoneBezel ? { phoneBezel } : {}),
   };
+}
+
+/** Film grain of a backdrop. Zero is the default and is left out. */
+function readGrain(value: Json, issues: RecipeIssue[]): { grain?: number } {
+  if (value.grain === undefined) return {};
+  const grain = readNumber(value, 'grain', 'backdrop', LIMITS.grain, 0, issues);
+  return grain > 0 ? { grain } : {};
 }
 
 function parseBackdrop(value: unknown, issues: RecipeIssue[]): Backdrop {
@@ -201,7 +246,7 @@ function parseBackdrop(value: unknown, issues: RecipeIssue[]): Backdrop {
   }
   switch (value.kind) {
     case 'preset': {
-      checkKeys(value, ['kind', 'id'], 'backdrop', issues);
+      checkKeys(value, ['kind', 'id', 'grain'], 'backdrop', issues);
       if (!BACKDROP_PRESET_IDS.includes(value.id as never)) {
         issues.push({
           path: 'backdrop.id',
@@ -209,16 +254,16 @@ function parseBackdrop(value: unknown, issues: RecipeIssue[]): Backdrop {
         });
         return { ...DEFAULT_BACKDROP };
       }
-      return { kind: 'preset', id: value.id as (typeof BACKDROP_PRESET_IDS)[number] };
+      return { kind: 'preset', id: value.id as (typeof BACKDROP_PRESET_IDS)[number], ...readGrain(value, issues) };
     }
     case 'color': {
-      checkKeys(value, ['kind', 'hex'], 'backdrop', issues);
+      checkKeys(value, ['kind', 'hex', 'grain'], 'backdrop', issues);
       const hex = typeof value.hex === 'string' ? normalizeHex(value.hex) : null;
       if (!hex) {
         issues.push({ path: 'backdrop.hex', message: 'Must be a hex colour such as #1c1e22.' });
         return { ...DEFAULT_BACKDROP };
       }
-      return { kind: 'color', hex };
+      return { kind: 'color', hex, ...readGrain(value, issues) };
     }
     case 'transparent':
       checkKeys(value, ['kind'], 'backdrop', issues);
@@ -250,10 +295,11 @@ function parseBlurs(value: unknown, issues: RecipeIssue[]): BlurRegion[] {
       issues.push({ path, message: 'Must be an object.' });
       return;
     }
-    checkKeys(entry, ['id', 'x', 'y', 'w', 'h', 'strength', 'target'], path, issues);
+    checkKeys(entry, ['id', 'x', 'y', 'w', 'h', 'strength', 'mode', 'target'], path, issues);
 
     const id = readId(entry, path, `blur-${index + 1}`, seen, issues);
     const target = readEnum(entry, 'target', path, BLUR_TARGETS, 'primary', issues);
+    const mode = readEnum(entry, 'mode', path, BLUR_MODES, 'blur', issues);
 
     regions.push({
       id,
@@ -262,6 +308,7 @@ function parseBlurs(value: unknown, issues: RecipeIssue[]): BlurRegion[] {
       w: readNumber(entry, 'w', path, side, undefined, issues),
       h: readNumber(entry, 'h', path, side, undefined, issues),
       strength: readNumber(entry, 'strength', path, LIMITS.blurStrength, undefined, issues),
+      ...(mode !== 'blur' ? { mode } : {}),
       // The main screenshot is the default, so it is never written out.
       ...(target === 'secondary' ? { target } : {}),
     });
@@ -329,8 +376,9 @@ function parseAnnotations(value: unknown, issues: RecipeIssue[]): Annotation[] {
         return;
       }
       case 'arrow': {
-        checkKeys(entry, ['id', 'kind', 'x1', 'y1', 'x2', 'y2', 'color', 'size'], path, issues);
+        checkKeys(entry, ['id', 'kind', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'color', 'size'], path, issues);
         const id = readId(entry, path, `note-${index + 1}`, seen, issues);
+        const hasBend = entry.cx !== undefined || entry.cy !== undefined;
         annotations.push({
           id,
           kind: 'arrow',
@@ -338,12 +386,44 @@ function parseAnnotations(value: unknown, issues: RecipeIssue[]): Annotation[] {
           y1: num('y1'),
           x2: num('x2'),
           y2: num('y2'),
+          // A bend needs both numbers; a missing one is reported by num().
+          ...(hasBend ? { cx: num('cx'), cy: num('cy') } : {}),
           ...readNoteStyle(entry, path, issues),
         });
         return;
       }
+      case 'text': {
+        checkKeys(entry, ['id', 'kind', 'x', 'y', 'text', 'color', 'size', 'pill'], path, issues);
+        const id = readId(entry, path, `note-${index + 1}`, seen, issues);
+        if (entry.text === undefined) issues.push({ path: `${path}.text`, message: 'Required text is missing.' });
+        const pill = readEnum(entry, 'pill', path, [...TEXT_PILLS, 'none'] as const, 'none', issues);
+        annotations.push({
+          id,
+          kind: 'text',
+          x: num('x'),
+          y: num('y'),
+          text: readText(entry, 'text', path, LIMITS.textLength, issues) ?? '',
+          ...readNoteStyle(entry, path, issues),
+          ...(pill !== 'none' ? { pill } : {}),
+        });
+        return;
+      }
+      case 'spotlight': {
+        checkKeys(entry, ['id', 'kind', 'x', 'y', 'w', 'h'], path, issues);
+        const id = readId(entry, path, `note-${index + 1}`, seen, issues);
+        const side: Range = { min: 1, max: LIMITS.sourceSide.max };
+        annotations.push({
+          id,
+          kind: 'spotlight',
+          x: num('x'),
+          y: num('y'),
+          w: readNumber(entry, 'w', path, side, undefined, issues),
+          h: readNumber(entry, 'h', path, side, undefined, issues),
+        });
+        return;
+      }
       default:
-        issues.push({ path: `${path}.kind`, message: 'Must be one of: callout, arrow.' });
+        issues.push({ path: `${path}.kind`, message: 'Must be one of: callout, arrow, text, spotlight.' });
     }
   });
   return annotations;
@@ -355,7 +435,11 @@ function parseAnnotationStyle(value: unknown, issues: RecipeIssue[]): Annotation
     issues.push({ path: 'annotationStyle', message: 'Must be an object.' });
     return { ...DEFAULT_ANNOTATION_STYLE };
   }
-  checkKeys(value, ['color', 'size'], 'annotationStyle', issues);
+  checkKeys(value, ['color', 'size', 'dim'], 'annotationStyle', issues);
+  const dim =
+    value.dim === undefined
+      ? DEFAULT_SPOTLIGHT_DIM
+      : readNumber(value, 'dim', 'annotationStyle', LIMITS.spotlightDim, DEFAULT_SPOTLIGHT_DIM, issues);
   let color = DEFAULT_ANNOTATION_STYLE.color;
   if (value.color !== undefined) {
     const hex = typeof value.color === 'string' ? normalizeHex(value.color) : null;
@@ -365,6 +449,7 @@ function parseAnnotationStyle(value: unknown, issues: RecipeIssue[]): Annotation
   return {
     color,
     size: readNumber(value, 'size', 'annotationStyle', LIMITS.annotationSize, DEFAULT_ANNOTATION_STYLE.size, issues),
+    ...(dim !== DEFAULT_SPOTLIGHT_DIM ? { dim } : {}),
   };
 }
 

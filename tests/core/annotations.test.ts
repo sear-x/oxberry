@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  arrowBend,
   arrowLength,
-  arrowPolygon,
+  arrowMidpoint,
+  arrowShape,
   calloutNumber,
   clampAnnotationToBounds,
+  clampRectToBounds,
+  NOTE_PALETTE,
   clampAnnotationToSource,
   clampPointToBounds,
   clampPointToSource,
@@ -21,6 +25,8 @@ import {
   type Annotation,
   type ArrowAnnotation,
   type CalloutAnnotation,
+  type SpotlightAnnotation,
+  type TextAnnotation,
 } from '../../src/core';
 
 const source = { width: 1000, height: 600 };
@@ -124,59 +130,128 @@ describe('keeping annotations inside the image', () => {
   });
 });
 
-describe('arrowPolygon', () => {
-  it('returns seven points ending the head exactly on the target', () => {
-    const points = arrowPolygon({ x: 0, y: 0 }, { x: 200, y: 0 }, 10);
-    expect(points).toHaveLength(7);
-    expect(points[3]).toEqual({ x: 200, y: 0 });
+describe('arrowShape', () => {
+  it('runs straight from tail to tip with a line width that follows the size', () => {
+    const shape = arrowShape({ x: 0, y: 0 }, { x: 200, y: 0 }, null, 20)!;
+    expect(shape.tail).toEqual({ x: 0, y: 0 });
+    expect(shape.tip).toEqual({ x: 200, y: 0 });
+    expect(shape.control).toBeNull();
+    // A slim stroke, not a wedge: under a quarter of the size.
+    expect(shape.width).toBeCloseTo(4.4);
+    expect(shape.width).toBeLessThan(20 / 4);
   });
 
-  it('is symmetric about the arrow line', () => {
-    const points = arrowPolygon({ x: 0, y: 0 }, { x: 200, y: 0 }, 10);
-    for (const [a, b] of [
-      [0, 6],
-      [1, 5],
-      [2, 4],
-    ] as const) {
-      expect(points[a]!.x).toBeCloseTo(points[b]!.x);
-      expect(points[a]!.y).toBeCloseTo(-points[b]!.y);
-    }
-    // The head is wider than the shaft.
-    expect(Math.abs(points[2]!.y)).toBeGreaterThan(Math.abs(points[1]!.y));
+  it('never lets the line get hair-thin', () => {
+    expect(arrowShape({ x: 0, y: 0 }, { x: 200, y: 0 }, null, 8)!.width).toBeGreaterThanOrEqual(2);
   });
 
-  it('has a notched head: the shaft joins ahead of the swept-back barbs', () => {
-    const points = arrowPolygon({ x: 0, y: 0 }, { x: 200, y: 0 }, 10);
-    const neckX = points[1]!.x;
-    const barbX = points[2]!.x;
-    expect(barbX).toBeCloseTo(200 - 18);
-    expect(neckX).toBeGreaterThan(barbX);
-    expect(neckX).toBeLessThan(200);
+  it('opens a symmetric chevron behind the tip', () => {
+    const shape = arrowShape({ x: 0, y: 0 }, { x: 200, y: 0 }, null, 20)!;
+    const [left, right] = shape.barbs;
+    expect(left.x).toBeCloseTo(right.x);
+    expect(left.y).toBeCloseTo(-right.y);
+    expect(left.x).toBeCloseTo(200 - 23);
+    expect(Math.abs(left.y)).toBeGreaterThan(shape.width);
   });
 
-  it('keeps a sturdy shaft that tapers gently toward the tail', () => {
-    const points = arrowPolygon({ x: 0, y: 0 }, { x: 200, y: 0 }, 10);
-    const tailHalf = Math.abs(points[0]!.y);
-    const shaftHalf = Math.abs(points[1]!.y);
-    expect(shaftHalf).toBeCloseTo(2.8);
-    expect(tailHalf).toBeCloseTo(1.4);
-    // The smallest size still gets a shaft that is not hair-thin.
-    const small = arrowPolygon({ x: 0, y: 0 }, { x: 200, y: 0 }, 8);
-    expect(Math.abs(small[1]!.y)).toBeGreaterThanOrEqual(2.5);
+  it('shrinks the chevron on a short arrow so the shaft survives', () => {
+    const shape = arrowShape({ x: 0, y: 0 }, { x: 10, y: 0 }, null, 20)!;
+    expect(shape.barbs[0].x).toBeCloseTo(5);
   });
 
-  it('shrinks the head on a short arrow so the shaft survives', () => {
-    const points = arrowPolygon({ x: 0, y: 0 }, { x: 10, y: 0 }, 20);
-    const neckX = points[1]!.x;
-    expect(neckX).toBeGreaterThan(0);
-    expect(neckX).toBeLessThan(10);
+  it('curves through the bend point and aims the chevron along the curve', () => {
+    const tail = { x: 0, y: 0 };
+    const head = { x: 200, y: 0 };
+    const bend = { x: 100, y: 60 };
+    const shape = arrowShape(tail, head, bend, 20)!;
+    const control = shape.control!;
+    // The quadratic curve passes through the bend at its midpoint.
+    expect(0.25 * tail.x + 0.5 * control.x + 0.25 * head.x).toBeCloseTo(bend.x);
+    expect(0.25 * tail.y + 0.5 * control.y + 0.25 * head.y).toBeCloseTo(bend.y);
+    // The shaft arrives climbing back up, so the chevron is no longer symmetric about the x axis.
+    const [left, right] = shape.barbs;
+    expect(left.y + right.y).toBeGreaterThan(1);
+    // Both barbs are still the same distance from the tip.
+    expect(Math.hypot(left.x - 200, left.y)).toBeCloseTo(Math.hypot(right.x - 200, right.y));
   });
 
   it('works at any angle and gives nothing for a zero-length arrow', () => {
-    const points = arrowPolygon({ x: 50, y: 50 }, { x: 50, y: 250 }, 10);
-    expect(points[3]).toEqual({ x: 50, y: 250 });
-    expect(points[0]!.x).not.toBeCloseTo(points[6]!.x);
-    expect(arrowPolygon({ x: 5, y: 5 }, { x: 5, y: 5 }, 10)).toEqual([]);
+    const shape = arrowShape({ x: 50, y: 50 }, { x: 50, y: 250 }, null, 10)!;
+    expect(shape.tip).toEqual({ x: 50, y: 250 });
+    expect(shape.barbs[0].x).not.toBeCloseTo(shape.barbs[1].x);
+    expect(arrowShape({ x: 5, y: 5 }, { x: 5, y: 5 }, null, 10)).toBeNull();
+  });
+
+  it('reports the middle of the shaft: the bend, or halfway along a straight arrow', () => {
+    expect(arrowMidpoint(arrow('a', 0, 0, 100, 40))).toEqual({ x: 50, y: 20 });
+    expect(arrowMidpoint({ ...arrow('a', 0, 0, 100, 40), cx: 30, cy: 70 })).toEqual({ x: 30, y: 70 });
+    expect(arrowBend(arrow('a'))).toBeNull();
+  });
+});
+
+describe('bent arrows, text labels and spotlights', () => {
+  const label = (id: string, x: number, y: number): TextAnnotation => ({ id, kind: 'text', x, y, text: 'Hi' });
+  const spot = (id: string, x: number, y: number, w: number, h: number): SpotlightAnnotation => ({
+    id,
+    kind: 'spotlight',
+    x,
+    y,
+    w,
+    h,
+  });
+
+  it('moves a bent arrow as one piece, bend included', () => {
+    const bent: ArrowAnnotation = { ...arrow('b', 100, 100, 300, 100), cx: 200, cy: 40 };
+    expect(moveAnnotation(bent, 50, 20, source)).toEqual({ ...arrow('b', 150, 120, 350, 120), cx: 250, cy: 60 });
+    // The bend sticks out the top, so it is what stops the move at the top edge.
+    const pushed = moveAnnotation(bent, 0, -500, source) as ArrowAnnotation;
+    expect(pushed.cy).toBe(0);
+    expect(pushed.y1).toBe(60);
+  });
+
+  it('clamps the bend point with the ends', () => {
+    const wild: ArrowAnnotation = { ...arrow('b', 10, 10, 50, 50), cx: -400, cy: 9000 };
+    expect(clampAnnotationToSource(wild, source)).toEqual({ ...arrow('b', 10, 10, 50, 50), cx: 0, cy: 600 });
+  });
+
+  it('moves and clamps a text label by its corner', () => {
+    expect(moveAnnotation(label('t', 100, 100), 25, -40, source)).toEqual(label('t', 125, 60));
+    expect(clampAnnotationToSource(label('t', -5, 9000), source)).toEqual(label('t', 0, 600));
+  });
+
+  it('keeps a spotlight its size when moved to the edge, and inside the bounds when clamped', () => {
+    expect(moveAnnotation(spot('s', 100, 100, 200, 80), 5000, 5000, source)).toEqual(spot('s', 800, 520, 200, 80));
+    expect(clampAnnotationToSource(spot('s', -50, -50, 4000, 2), source)).toEqual(spot('s', 0, 0, 1000, 8));
+    expect(clampRectToBounds({ x: 10.4, y: 10.6, w: 20.2, h: 30.7 }, { x: 0, y: 0, w: 100, h: 100 }, 8)).toEqual({
+      x: 10,
+      y: 11,
+      w: 20,
+      h: 31,
+    });
+  });
+
+  it('numbers pins without counting labels or spotlights', () => {
+    const list: Annotation[] = [pin('a'), label('t', 0, 0), spot('s', 0, 0, 10, 10), pin('b')];
+    expect(calloutNumber(list, 'b')).toBe(2);
+    expect(calloutNumber(list, 't')).toBeNull();
+  });
+
+  it('gives a spotlight the shared style, since it has none of its own', () => {
+    expect(resolveNoteStyle(spot('s', 0, 0, 10, 10), { color: '#ff4d4f', size: 20 })).toEqual({
+      color: '#ff4d4f',
+      size: 20,
+    });
+  });
+
+  it('offers the six palette colours as lowercase hex', () => {
+    expect(NOTE_PALETTE.map((entry) => entry.color)).toEqual([
+      '#ff4d4f',
+      '#3b82f6',
+      '#10b981',
+      '#8b5cf6',
+      '#18181b',
+      '#ffffff',
+    ]);
   });
 });
 

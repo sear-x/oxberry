@@ -82,6 +82,14 @@ export function createTopBar(store: Store, handlers: TopBarHandlers): HTMLElemen
       { value: 'blur', label: 'Blur', icon: 'blur', kbd: 'B', title: 'Drag over sensitive text to blur it (B)' },
       { value: 'callout', label: 'Callout', icon: 'pin', kbd: 'C', title: 'Click to drop a numbered pin (C)' },
       { value: 'arrow', label: 'Arrow', icon: 'arrow', kbd: 'A', title: 'Drag to draw an arrow (A)' },
+      { value: 'text', label: 'Text', icon: 'text', kbd: 'T', title: 'Click to drop a text label (T)' },
+      {
+        value: 'spotlight',
+        label: 'Spotlight',
+        icon: 'spotlight',
+        kbd: 'H',
+        title: 'Drag over what matters; everything else is dimmed (H)',
+      },
     ],
     onChange: (tool) => store.set({ tool }),
   });
