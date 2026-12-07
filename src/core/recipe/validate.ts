@@ -1,18 +1,25 @@
 import {
   ASPECT_IDS,
+  BLUR_TARGETS,
   BACKDROP_PRESET_IDS,
+  DEFAULT_ANNOTATION_STYLE,
   DEFAULT_BACKDROP,
   DEFAULT_FRAME,
+  DEFAULT_LAYOUT,
   DEFAULT_NAME,
   DEFAULT_OUTPUT,
   DEFAULT_SOURCE,
+  LAYOUT_KINDS,
   LIMITS,
   OUTPUT_FORMATS,
   OUTPUT_SCALES,
   RECIPE_VERSION,
+  type Annotation,
+  type AnnotationStyle,
   type Backdrop,
   type BlurRegion,
   type FrameSettings,
+  type LayoutSettings,
   type OutputSettings,
   type OxberryRecipe,
   type SourceInfo,
@@ -129,17 +136,45 @@ export function normalizeHex(text: string): string | null {
     .join('')}`;
 }
 
+function parseSourceInfo(value: Json, path: string, issues: RecipeIssue[]): SourceInfo {
+  checkKeys(value, ['name', 'width', 'height'], path, issues);
+  return {
+    name: readName(value, 'name', path, DEFAULT_SOURCE.name, issues),
+    width: readNumber(value, 'width', path, LIMITS.sourceSide, undefined, issues, true),
+    height: readNumber(value, 'height', path, LIMITS.sourceSide, undefined, issues, true),
+  };
+}
+
 function parseSource(value: unknown, issues: RecipeIssue[]): SourceInfo {
   if (value === undefined) return { ...DEFAULT_SOURCE };
   if (!isRecord(value)) {
     issues.push({ path: 'source', message: 'Must be an object.' });
     return { ...DEFAULT_SOURCE };
   }
-  checkKeys(value, ['name', 'width', 'height'], 'source', issues);
+  return parseSourceInfo(value, 'source', issues);
+}
+
+function parseSecondary(value: unknown, issues: RecipeIssue[]): SourceInfo | null {
+  if (value === undefined || value === null) return null;
+  if (!isRecord(value)) {
+    issues.push({ path: 'secondary', message: 'Must be an object or null.' });
+    return null;
+  }
+  return parseSourceInfo(value, 'secondary', issues);
+}
+
+function parseLayout(value: unknown, issues: RecipeIssue[]): LayoutSettings {
+  if (value === undefined) return { ...DEFAULT_LAYOUT };
+  if (!isRecord(value)) {
+    issues.push({ path: 'layout', message: 'Must be an object.' });
+    return { ...DEFAULT_LAYOUT };
+  }
+  checkKeys(value, ['kind', 'gap', 'phoneScale', 'split'], 'layout', issues);
   return {
-    name: readName(value, 'name', 'source', DEFAULT_SOURCE.name, issues),
-    width: readNumber(value, 'width', 'source', LIMITS.sourceSide, undefined, issues, true),
-    height: readNumber(value, 'height', 'source', LIMITS.sourceSide, undefined, issues, true),
+    kind: readEnum(value, 'kind', 'layout', LAYOUT_KINDS, DEFAULT_LAYOUT.kind, issues),
+    gap: readNumber(value, 'gap', 'layout', LIMITS.layoutGap, DEFAULT_LAYOUT.gap, issues),
+    phoneScale: readNumber(value, 'phoneScale', 'layout', LIMITS.phoneScale, DEFAULT_LAYOUT.phoneScale, issues),
+    split: readNumber(value, 'split', 'layout', LIMITS.split, DEFAULT_LAYOUT.split, issues),
   };
 }
 
@@ -215,20 +250,10 @@ function parseBlurs(value: unknown, issues: RecipeIssue[]): BlurRegion[] {
       issues.push({ path, message: 'Must be an object.' });
       return;
     }
-    checkKeys(entry, ['id', 'x', 'y', 'w', 'h', 'strength'], path, issues);
+    checkKeys(entry, ['id', 'x', 'y', 'w', 'h', 'strength', 'target'], path, issues);
 
-    let id = `blur-${index + 1}`;
-    if (entry.id !== undefined) {
-      if (typeof entry.id !== 'string' || entry.id.length === 0 || entry.id.length > 64) {
-        issues.push({ path: `${path}.id`, message: 'Must be a non-empty string of at most 64 characters.' });
-      } else {
-        id = entry.id;
-      }
-    }
-    if (seen.has(id)) {
-      issues.push({ path: `${path}.id`, message: `Duplicate id "${id}".` });
-    }
-    seen.add(id);
+    const id = readId(entry, path, `blur-${index + 1}`, seen, issues);
+    const target = readEnum(entry, 'target', path, BLUR_TARGETS, 'primary', issues);
 
     regions.push({
       id,
@@ -237,9 +262,110 @@ function parseBlurs(value: unknown, issues: RecipeIssue[]): BlurRegion[] {
       w: readNumber(entry, 'w', path, side, undefined, issues),
       h: readNumber(entry, 'h', path, side, undefined, issues),
       strength: readNumber(entry, 'strength', path, LIMITS.blurStrength, undefined, issues),
+      // The main screenshot is the default, so it is never written out.
+      ...(target === 'secondary' ? { target } : {}),
     });
   });
   return regions;
+}
+
+/** Reads an optional id, falling back to a positional one, and reports duplicates. */
+function readId(entry: Json, path: string, fallback: string, seen: Set<string>, issues: RecipeIssue[]): string {
+  let id = fallback;
+  if (entry.id !== undefined) {
+    if (typeof entry.id !== 'string' || entry.id.length === 0 || entry.id.length > 64) {
+      issues.push({ path: `${path}.id`, message: 'Must be a non-empty string of at most 64 characters.' });
+    } else {
+      id = entry.id;
+    }
+  }
+  if (seen.has(id)) {
+    issues.push({ path: `${path}.id`, message: `Duplicate id "${id}".` });
+  }
+  seen.add(id);
+  return id;
+}
+
+/** The optional own colour and size of one annotation. Absent keys stay absent. */
+function readNoteStyle(entry: Json, path: string, issues: RecipeIssue[]): Partial<AnnotationStyle> {
+  const style: Partial<AnnotationStyle> = {};
+  if (entry.color !== undefined) {
+    const hex = typeof entry.color === 'string' ? normalizeHex(entry.color) : null;
+    if (hex) style.color = hex;
+    else issues.push({ path: `${path}.color`, message: 'Must be a hex colour such as #4c8dff.' });
+  }
+  if (entry.size !== undefined) {
+    style.size = readNumber(entry, 'size', path, LIMITS.annotationSize, DEFAULT_ANNOTATION_STYLE.size, issues);
+  }
+  return style;
+}
+
+function parseAnnotations(value: unknown, issues: RecipeIssue[]): Annotation[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) {
+    issues.push({ path: 'annotations', message: 'Must be an array.' });
+    return [];
+  }
+  if (value.length > LIMITS.maxAnnotations) {
+    issues.push({ path: 'annotations', message: `At most ${LIMITS.maxAnnotations} annotations are allowed.` });
+    return [];
+  }
+  const position: Range = { min: -LIMITS.sourceSide.max, max: LIMITS.sourceSide.max };
+  const seen = new Set<string>();
+  const annotations: Annotation[] = [];
+
+  value.forEach((entry: unknown, index: number) => {
+    const path = `annotations[${index}]`;
+    if (!isRecord(entry)) {
+      issues.push({ path, message: 'Must be an object.' });
+      return;
+    }
+    const num = (key: string) => readNumber(entry, key, path, position, undefined, issues);
+    switch (entry.kind) {
+      case 'callout': {
+        checkKeys(entry, ['id', 'kind', 'x', 'y', 'color', 'size'], path, issues);
+        const id = readId(entry, path, `note-${index + 1}`, seen, issues);
+        annotations.push({ id, kind: 'callout', x: num('x'), y: num('y'), ...readNoteStyle(entry, path, issues) });
+        return;
+      }
+      case 'arrow': {
+        checkKeys(entry, ['id', 'kind', 'x1', 'y1', 'x2', 'y2', 'color', 'size'], path, issues);
+        const id = readId(entry, path, `note-${index + 1}`, seen, issues);
+        annotations.push({
+          id,
+          kind: 'arrow',
+          x1: num('x1'),
+          y1: num('y1'),
+          x2: num('x2'),
+          y2: num('y2'),
+          ...readNoteStyle(entry, path, issues),
+        });
+        return;
+      }
+      default:
+        issues.push({ path: `${path}.kind`, message: 'Must be one of: callout, arrow.' });
+    }
+  });
+  return annotations;
+}
+
+function parseAnnotationStyle(value: unknown, issues: RecipeIssue[]): AnnotationStyle {
+  if (value === undefined) return { ...DEFAULT_ANNOTATION_STYLE };
+  if (!isRecord(value)) {
+    issues.push({ path: 'annotationStyle', message: 'Must be an object.' });
+    return { ...DEFAULT_ANNOTATION_STYLE };
+  }
+  checkKeys(value, ['color', 'size'], 'annotationStyle', issues);
+  let color = DEFAULT_ANNOTATION_STYLE.color;
+  if (value.color !== undefined) {
+    const hex = typeof value.color === 'string' ? normalizeHex(value.color) : null;
+    if (hex) color = hex;
+    else issues.push({ path: 'annotationStyle.color', message: 'Must be a hex colour such as #4c8dff.' });
+  }
+  return {
+    color,
+    size: readNumber(value, 'size', 'annotationStyle', LIMITS.annotationSize, DEFAULT_ANNOTATION_STYLE.size, issues),
+  };
 }
 
 function parseOutput(value: unknown, issues: RecipeIssue[]): OutputSettings {
@@ -255,6 +381,20 @@ function parseOutput(value: unknown, issues: RecipeIssue[]): OutputSettings {
   };
 }
 
+export const RECIPE_KEYS = [
+  'version',
+  'name',
+  'source',
+  'secondary',
+  'layout',
+  'frame',
+  'backdrop',
+  'blurs',
+  'annotations',
+  'annotationStyle',
+  'output',
+] as const;
+
 /**
  * Validates untrusted data (a pasted or imported recipe) and returns a complete
  * recipe with defaults filled in, or every problem found with its path.
@@ -264,7 +404,7 @@ export function parseRecipe(input: unknown): ParseResult {
     return { ok: false, errors: [{ path: '', message: 'A recipe must be a JSON object.' }] };
   }
   const issues: RecipeIssue[] = [];
-  checkKeys(input, ['version', 'name', 'source', 'frame', 'backdrop', 'blurs', 'output'], '', issues);
+  checkKeys(input, RECIPE_KEYS, '', issues);
 
   if (input.version === undefined) {
     issues.push({ path: 'version', message: `Required. This build reads version ${RECIPE_VERSION}.` });
@@ -279,9 +419,13 @@ export function parseRecipe(input: unknown): ParseResult {
     version: RECIPE_VERSION,
     name: readName(input, 'name', '', DEFAULT_NAME, issues),
     source: parseSource(input.source, issues),
+    secondary: parseSecondary(input.secondary, issues),
+    layout: parseLayout(input.layout, issues),
     frame: parseFrame(input.frame, issues),
     backdrop: parseBackdrop(input.backdrop, issues),
     blurs: parseBlurs(input.blurs, issues),
+    annotations: parseAnnotations(input.annotations, issues),
+    annotationStyle: parseAnnotationStyle(input.annotationStyle, issues),
     output: parseOutput(input.output, issues),
   };
 

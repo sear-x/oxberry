@@ -1,26 +1,29 @@
 import {
-  computeLayout,
+  layoutForRecipe,
   mimeFor,
   renderRecipe,
   WEBP_QUALITY,
-  type Backdrop,
   type BlurPatch,
-  type BlurRegion,
-  type FrameSettings,
   type Layout,
   type OutputFormat,
-  type OutputScale,
   type OxberryRecipe,
   type RenderEnv,
+  type RenderSource,
 } from '../../core';
 import type { LoadedImage } from '../state/store';
 
+/** Everything that decides the pixels of the last render. Compared by identity. */
 interface Rendered {
   image: LoadedImage;
-  frame: FrameSettings;
-  backdrop: Backdrop;
-  blurs: BlurRegion[];
-  scale: OutputScale;
+  secondary: LoadedImage | null;
+  recipe: Pick<OxberryRecipe, 'layout' | 'frame' | 'backdrop' | 'blurs' | 'annotations' | 'annotationStyle'>;
+  scale: number;
+  layout: Layout;
+}
+
+/** One finished composition: the canvas it is on and the layout it was drawn with. */
+export interface Frame {
+  canvas: HTMLCanvasElement;
   layout: Layout;
 }
 
@@ -30,16 +33,88 @@ function context2d(canvas: HTMLCanvasElement, readback: boolean): CanvasRenderin
   return ctx;
 }
 
-/**
- * Owns the one offscreen canvas that holds the finished composition at full
- * output resolution. The stage preview, the size readout, Copy and Export all
- * read from it, so what you see is exactly what is saved.
- */
-export class Compositor {
+function toSource(image: LoadedImage): RenderSource {
+  return { image: image.drawable, width: image.width, height: image.height };
+}
+
+/** A canvas that remembers what it holds, so an unchanged request costs nothing. */
+class Surface {
   readonly canvas = document.createElement('canvas');
   private readonly ctx = context2d(this.canvas, false);
-  private readonly blurCache = new Map<string, BlurPatch>();
   private last: Rendered | null = null;
+
+  render(
+    recipe: OxberryRecipe,
+    image: LoadedImage,
+    secondary: LoadedImage | null,
+    scale: number,
+    env: RenderEnv,
+  ): Layout {
+    const last = this.last;
+    if (
+      last &&
+      last.image === image &&
+      last.secondary === secondary &&
+      last.recipe.layout === recipe.layout &&
+      last.recipe.frame === recipe.frame &&
+      last.recipe.backdrop === recipe.backdrop &&
+      last.recipe.blurs === recipe.blurs &&
+      last.recipe.annotations === recipe.annotations &&
+      last.recipe.annotationStyle === recipe.annotationStyle &&
+      last.scale === scale
+    ) {
+      return last.layout;
+    }
+
+    const layout = layoutForRecipe(recipe, image, secondary, scale);
+    if (this.canvas.width !== layout.output.width) this.canvas.width = layout.output.width;
+    if (this.canvas.height !== layout.output.height) this.canvas.height = layout.output.height;
+
+    renderRecipe(this.ctx, toSource(image), recipe, env, secondary ? toSource(secondary) : null, scale);
+
+    this.last = {
+      image,
+      secondary,
+      recipe: {
+        layout: recipe.layout,
+        frame: recipe.frame,
+        backdrop: recipe.backdrop,
+        blurs: recipe.blurs,
+        annotations: recipe.annotations,
+        annotationStyle: recipe.annotationStyle,
+      },
+      scale,
+      layout,
+    };
+    return layout;
+  }
+
+  /** Lets go of the pixels while the surface is not in use. */
+  release(): void {
+    if (!this.last) return;
+    this.last = null;
+    this.canvas.width = 1;
+    this.canvas.height = 1;
+  }
+}
+
+/**
+ * Owns the finished composition.
+ *
+ * The export surface holds it at the recipe's output scale: the size readout,
+ * Copy and Export all encode that one canvas, so the saved file is exactly
+ * what was measured. The stage shows the same surface too, except when it is
+ * zoomed in past the export scale; then the same recipe is rendered again at
+ * a higher density on the preview surface, so the picture stays sharp instead
+ * of being stretched. Both come from the same core renderer and differ only in
+ * pixel density.
+ */
+export class Compositor {
+  private readonly exportSurface = new Surface();
+  private readonly previewSurface = new Surface();
+  private readonly blurCache = new Map<string, BlurPatch>();
+  private cachedImage: LoadedImage | null = null;
+  private cachedSecondary: LoadedImage | null = null;
 
   private readonly env: RenderEnv = {
     blurCache: this.blurCache,
@@ -51,52 +126,56 @@ export class Compositor {
     },
   };
 
-  /** Renders the recipe if anything that affects pixels changed. Cheap to call repeatedly. */
-  render(recipe: OxberryRecipe, image: LoadedImage): Layout {
-    const last = this.last;
-    if (
-      last &&
-      last.image === image &&
-      last.frame === recipe.frame &&
-      last.backdrop === recipe.backdrop &&
-      last.blurs === recipe.blurs &&
-      last.scale === recipe.output.scale
-    ) {
-      return last.layout;
+  /** Renders the recipe at its output scale if anything that affects pixels changed. */
+  render(recipe: OxberryRecipe, image: LoadedImage, secondary: LoadedImage | null): Frame {
+    this.tidyBlurCache(recipe, image, secondary);
+    const layout = this.exportSurface.render(recipe, image, secondary, recipe.output.scale, this.env);
+    return { canvas: this.exportSurface.canvas, layout };
+  }
+
+  /**
+   * The composition for the stage at `scale` rendered pixels per layout unit.
+   * Cheap to call on every frame: nothing is redrawn unless something changed.
+   */
+  renderPreview(recipe: OxberryRecipe, image: LoadedImage, secondary: LoadedImage | null, scale: number): Frame {
+    if (scale === recipe.output.scale) {
+      this.previewSurface.release();
+      return this.render(recipe, image, secondary);
     }
-
-    // Blurred patches are cached per box. Drop them for a new image, and trim
-    // the pile that builds up while a box is being dragged.
-    if (!last || last.image !== image || this.blurCache.size > recipe.blurs.length + 12) {
-      this.blurCache.clear();
-    }
-
-    const layout = computeLayout(image, recipe.frame, recipe.output.scale);
-    if (this.canvas.width !== layout.output.width) this.canvas.width = layout.output.width;
-    if (this.canvas.height !== layout.output.height) this.canvas.height = layout.output.height;
-
-    renderRecipe(this.ctx, { image: image.drawable, width: image.width, height: image.height }, recipe, this.env);
-
-    this.last = {
-      image,
-      frame: recipe.frame,
-      backdrop: recipe.backdrop,
-      blurs: recipe.blurs,
-      scale: recipe.output.scale,
-      layout,
-    };
-    return layout;
+    this.tidyBlurCache(recipe, image, secondary);
+    const layout = this.previewSurface.render(recipe, image, secondary, scale, this.env);
+    return { canvas: this.previewSurface.canvas, layout };
   }
 
   /** Encodes the current composition. The result may be PNG if the browser cannot write WebP. */
-  async encode(recipe: OxberryRecipe, image: LoadedImage, format: OutputFormat): Promise<Blob> {
-    this.render(recipe, image);
+  async encode(
+    recipe: OxberryRecipe,
+    image: LoadedImage,
+    secondary: LoadedImage | null,
+    format: OutputFormat,
+  ): Promise<Blob> {
+    const { canvas } = this.render(recipe, image, secondary);
     return new Promise<Blob>((resolve, reject) => {
-      this.canvas.toBlob(
+      canvas.toBlob(
         (blob) => (blob ? resolve(blob) : reject(new Error('The image could not be encoded.'))),
         mimeFor(format),
         format === 'webp' ? WEBP_QUALITY : undefined,
       );
     });
+  }
+
+  /**
+   * Blurred patches are cached per box, at source resolution, so both surfaces
+   * share them. Drop them when either image changes, and trim the pile that
+   * builds up while a box is being dragged. (A box can have two patches:
+   * Before / After blurs both images.)
+   */
+  private tidyBlurCache(recipe: OxberryRecipe, image: LoadedImage, secondary: LoadedImage | null): void {
+    const imagesChanged = this.cachedImage !== image || this.cachedSecondary !== secondary;
+    if (imagesChanged || this.blurCache.size > recipe.blurs.length * 2 + 12) {
+      this.blurCache.clear();
+    }
+    this.cachedImage = image;
+    this.cachedSecondary = secondary;
   }
 }

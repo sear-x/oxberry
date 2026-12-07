@@ -8,12 +8,16 @@ import { h } from './dom';
 import { icon } from './icons';
 
 export interface TopBarHandlers {
+  /** Opens the file picker for the main screenshot. */
+  onOpen(): void;
+  /** Empties the stage to start a new shot. */
+  onClear(): void;
   onFit(): void;
   onCopy(): void;
   onExport(): void;
 }
 
-/** 44px top bar: mark + shot name, tools in the centre, recipe / copy / export on the right. */
+/** 44px top bar: mark, open / clear and the shot name, tools in the centre, recipe / copy / export on the right. */
 export function createTopBar(store: Store, handlers: TopBarHandlers): HTMLElement {
   // Left: mark and editable shot name with a muted extension.
   const nameInput = h('input', {
@@ -35,8 +39,24 @@ export function createTopBar(store: Store, handlers: TopBarHandlers): HTMLElemen
   });
 
   const mark = h('span', { class: 'topbar__mark', title: 'Oxberry' }, [icon('mark', 20)]);
+  // Always visible, so a new main screenshot is one click away at any time.
+  const open = createButton({
+    label: 'Open',
+    icon: 'open',
+    title: 'Open a screenshot (Ctrl+O)',
+    onClick: handlers.onOpen,
+  });
+  const clear = createButton({
+    label: 'Clear the shot and start fresh',
+    icon: 'trash',
+    iconOnly: true,
+    onClick: handlers.onClear,
+  });
   const left = h('div', { class: 'topbar__left' }, [
     mark,
+    open,
+    clear,
+    h('span', { class: 'topbar__divider' }),
     h('label', { class: 'shot-name', title: 'Shot name, used for the exported file' }, [nameInput, extension]),
   ]);
 
@@ -48,6 +68,8 @@ export function createTopBar(store: Store, handlers: TopBarHandlers): HTMLElemen
     options: [
       { value: 'select', label: 'Select', icon: 'select', kbd: 'V', title: 'Select and move blur boxes, drag to pan (V)' },
       { value: 'blur', label: 'Blur', icon: 'blur', kbd: 'B', title: 'Drag over sensitive text to blur it (B)' },
+      { value: 'callout', label: 'Callout', icon: 'pin', kbd: 'C', title: 'Click to drop a numbered pin (C)' },
+      { value: 'arrow', label: 'Arrow', icon: 'arrow', kbd: 'A', title: 'Drag to draw an arrow (A)' },
     ],
     onChange: (tool) => store.set({ tool }),
   });
@@ -59,23 +81,21 @@ export function createTopBar(store: Store, handlers: TopBarHandlers): HTMLElemen
   });
   const center = h('div', { class: 'topbar__center' }, [tools.el, fit]);
 
-  // Right: history (Milestone 2), recipe drawer, copy, export.
+  // Right: history, recipe drawer, copy, export.
   const undo = createButton({
     label: 'Undo',
     icon: 'undo',
     iconOnly: true,
-    title: 'Undo arrives in the next milestone',
-    onClick: () => undefined,
+    title: 'Undo (Ctrl+Z)',
+    onClick: () => store.undo(),
   });
   const redo = createButton({
     label: 'Redo',
     icon: 'redo',
     iconOnly: true,
-    title: 'Redo arrives in the next milestone',
-    onClick: () => undefined,
+    title: 'Redo (Ctrl+Y)',
+    onClick: () => store.redo(),
   });
-  undo.disabled = true;
-  redo.disabled = true;
 
   const recipe = createButton({
     label: 'Recipe JSON',
@@ -114,6 +134,11 @@ export function createTopBar(store: Store, handlers: TopBarHandlers): HTMLElemen
     }
     extension.textContent = `.${extensionFor(state.recipe.output.format)}`;
     tools.set(state.tool);
+    undo.disabled = !state.history.canUndo;
+    redo.disabled = !state.history.canRedo;
+    setButtonLabel(open, hasImage ? 'Replace' : 'Open');
+    open.title = hasImage ? 'Replace the main screenshot (Ctrl+O)' : 'Open a screenshot (Ctrl+O)';
+    clear.disabled = !hasImage;
     fit.disabled = !hasImage;
     copy.disabled = !hasImage;
     exportButton.disabled = !hasImage;

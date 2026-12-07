@@ -10,6 +10,8 @@ export interface SliderOptions {
   value: number;
   title?: string;
   onChange(value: number): void;
+  /** Called when a drag of the slider ends (mouse or touch released). */
+  onCommit?(): void;
 }
 
 export interface Slider {
@@ -63,6 +65,8 @@ export function createSlider(options: SliderOptions): Slider {
     show(value);
     options.onChange(value);
   });
+
+  range.addEventListener('change', () => options.onCommit?.());
 
   const commit = () => {
     const parsed = Number(number.value.trim());

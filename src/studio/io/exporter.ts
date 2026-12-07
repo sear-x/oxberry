@@ -25,10 +25,10 @@ export class Exporter {
 
   /** Saves the composition to the Downloads folder in the chosen format. */
   async exportImage(): Promise<void> {
-    const { recipe, image } = this.store.state;
+    const { recipe, image, secondaryImage } = this.store.state;
     if (!image) return;
     try {
-      const blob = await this.compositor.encode(recipe, image, recipe.output.format);
+      const blob = await this.compositor.encode(recipe, image, secondaryImage, recipe.output.format);
       const actual = this.actualFormat(blob, recipe.output.format);
       const fileName = exportFileName(recipe.name, actual, recipe.output.scale);
       downloadBlob(blob, fileName);
@@ -44,7 +44,7 @@ export class Exporter {
 
   /** Copies the composition to the clipboard. Always PNG: clipboards do not reliably accept WebP. */
   async copyPng(): Promise<void> {
-    const { recipe, image } = this.store.state;
+    const { recipe, image, secondaryImage } = this.store.state;
     if (!image) return;
     if (typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write) {
       this.toast.show('This browser cannot copy images. Use Export instead.', 'error');
@@ -52,7 +52,7 @@ export class Exporter {
     }
     try {
       // Passing the promise keeps the copy inside the click gesture in Safari.
-      const png = this.compositor.encode(recipe, image, 'png');
+      const png = this.compositor.encode(recipe, image, secondaryImage, 'png');
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
       this.toast.show('Copied PNG to clipboard', 'ok');
     } catch (error) {
@@ -87,10 +87,10 @@ export class Exporter {
   }
 
   private async measure(run: number): Promise<void> {
-    const { recipe, image } = this.store.state;
+    const { recipe, image, secondaryImage } = this.store.state;
     if (!image) return;
     try {
-      const blob = await this.compositor.encode(recipe, image, recipe.output.format);
+      const blob = await this.compositor.encode(recipe, image, secondaryImage, recipe.output.format);
       if (run !== this.measureRun) return; // Settings changed while encoding.
       this.store.set({ estimate: { bytes: blob.size, stale: false } });
     } catch {

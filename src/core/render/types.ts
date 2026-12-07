@@ -19,6 +19,10 @@ export type Drawable = object;
 
 export interface Canvas2DLike {
   fillStyle: string | object;
+  strokeStyle: string | object;
+  lineWidth: number;
+  lineCap: string;
+  lineJoin: string;
   shadowColor: string;
   shadowBlur: number;
   shadowOffsetX: number;
@@ -34,8 +38,11 @@ export interface Canvas2DLike {
   moveTo(x: number, y: number): void;
   lineTo(x: number, y: number): void;
   arcTo(x1: number, y1: number, x2: number, y2: number, radius: number): void;
+  arc(x: number, y: number, radius: number, startAngle: number, endAngle: number): void;
   closePath(): void;
   clip(): void;
+  fill(): void;
+  stroke(): void;
 
   clearRect(x: number, y: number, w: number, h: number): void;
   fillRect(x: number, y: number, w: number, h: number): void;
@@ -81,7 +88,7 @@ export interface RenderEnv {
    * `readback` is true when the renderer will read pixels from it.
    */
   createScratch(width: number, height: number, readback: boolean): ScratchSurface;
-  /** Optional cache of blurred patches. The host must clear it when the source image changes. */
+  /** Optional cache of blurred patches. The host must clear it when either source image changes. */
   blurCache?: Map<string, BlurPatch>;
 }
 

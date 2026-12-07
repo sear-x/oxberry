@@ -24,6 +24,7 @@ export function createFrameSection(store: Store): HTMLElement {
     max: LIMITS.padding.max,
     value: frame.padding,
     onChange: (value) => setFrame(store, { padding: value }),
+    onCommit: () => store.sealHistory(),
   });
   const radius = createSlider({
     label: 'Radius',
@@ -32,6 +33,7 @@ export function createFrameSection(store: Store): HTMLElement {
     max: LIMITS.radius.max,
     value: frame.radius,
     onChange: (value) => setFrame(store, { radius: value }),
+    onCommit: () => store.sealHistory(),
   });
   const shadow = createSlider({
     label: 'Shadow',
@@ -40,6 +42,7 @@ export function createFrameSection(store: Store): HTMLElement {
     max: LIMITS.shadow.max,
     value: frame.shadow,
     onChange: (value) => setFrame(store, { shadow: value }),
+    onCommit: () => store.sealHistory(),
   });
 
   const section = createSection('Frame', [

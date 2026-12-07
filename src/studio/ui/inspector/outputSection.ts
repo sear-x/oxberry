@@ -28,15 +28,13 @@ export function createOutputSection(store: Store): HTMLElement {
     onChange: (value) => setOutput(store, { scale: value }),
   });
 
+  // Label and switch share one line, which keeps this pinned section short.
   const field = (label: string, control: HTMLElement) =>
-    h('div', { class: 'field' }, [
-      h('div', { class: 'field__head' }, [h('span', { class: 'field__label', text: label })]),
-      control,
-    ]);
+    h('div', { class: 'insp-row output-row' }, [h('span', { class: 'insp-row__label', text: label }), control]);
 
   const size = h('span', { class: 'insp-row__value mono' });
   const file = h('span', { class: 'insp-row__value mono' });
-  const readouts = h('div', { class: 'field' }, [createRow('Size', size), createRow('File', file)]);
+  const readouts = h('div', { class: 'output-readouts' }, [createRow('Size', size), createRow('File', file)]);
 
   const update = () => {
     const state = store.state;

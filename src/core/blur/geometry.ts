@@ -1,4 +1,5 @@
 import { clamp, type Point, type Rect, type Size } from '../geometry';
+import { layoutPointToSpace, primarySpace, spacePointToLayout, spaceRectToLayout } from '../layout/cardSpace';
 import type { Layout } from '../layout/layout';
 import { LIMITS, type BlurRegion } from '../recipe/schema';
 
@@ -85,38 +86,18 @@ export function expandWithinSource(rect: Rect, margin: number, source: Size): Re
   return { x: left, y: top, w: right - left, h: bottom - top };
 }
 
-/** Layout units per source pixel (1 in recipe v1, kept explicit for multi-shot layouts later). */
-function sourceScale(layout: Layout): Point {
-  return {
-    x: layout.image.w / layout.source.width,
-    y: layout.image.h / layout.source.height,
-  };
-}
+/* Main-screenshot shortcuts. For the second image use `blurSpace` in layout/cardSpace. */
 
 export function sourceRectToLayout(rect: Rect, layout: Layout): Rect {
-  const k = sourceScale(layout);
-  return {
-    x: layout.image.x + rect.x * k.x,
-    y: layout.image.y + rect.y * k.y,
-    w: rect.w * k.x,
-    h: rect.h * k.y,
-  };
+  return spaceRectToLayout(rect, primarySpace(layout));
 }
 
 export function layoutPointToSource(point: Point, layout: Layout): Point {
-  const k = sourceScale(layout);
-  return {
-    x: (point.x - layout.image.x) / k.x,
-    y: (point.y - layout.image.y) / k.y,
-  };
+  return layoutPointToSpace(point, primarySpace(layout));
 }
 
 export function sourcePointToLayout(point: Point, layout: Layout): Point {
-  const k = sourceScale(layout);
-  return {
-    x: layout.image.x + point.x * k.x,
-    y: layout.image.y + point.y * k.y,
-  };
+  return spacePointToLayout(point, primarySpace(layout));
 }
 
 /** A blur box in final exported pixels. */

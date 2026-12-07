@@ -22,8 +22,8 @@ export const FIT_INSETS = { top: 48, right: 56, bottom: 76, left: 56 };
 
 export const INITIAL_VIEW: ViewState = { zoom: 1, panX: 0, panY: 0, fitted: true };
 
-function centered(stage: Size, canvas: Size, zoom: number): Pick<ViewState, 'panX' | 'panY'> {
-  const freeW = stage.width - FIT_INSETS.left - FIT_INSETS.right;
+function centered(stage: Size, canvas: Size, zoom: number, reserveRight: number): Pick<ViewState, 'panX' | 'panY'> {
+  const freeW = stage.width - FIT_INSETS.left - FIT_INSETS.right - reserveRight;
   const freeH = stage.height - FIT_INSETS.top - FIT_INSETS.bottom;
   return {
     panX: FIT_INSETS.left + (freeW - canvas.width * zoom) / 2,
@@ -31,12 +31,16 @@ function centered(stage: Size, canvas: Size, zoom: number): Pick<ViewState, 'pan
   };
 }
 
-/** Largest zoom (never above 100%) that shows the whole composition, centred. */
-export function fitView(stage: Size, canvas: Size): ViewState {
-  const freeW = Math.max(1, stage.width - FIT_INSETS.left - FIT_INSETS.right);
+/**
+ * Largest zoom (never above 100%) that shows the whole composition, centred.
+ * `reserveRight` keeps extra CSS pixels free on the right, for an editing aid
+ * that sits beside the artwork.
+ */
+export function fitView(stage: Size, canvas: Size, reserveRight = 0): ViewState {
+  const freeW = Math.max(1, stage.width - FIT_INSETS.left - FIT_INSETS.right - reserveRight);
   const freeH = Math.max(1, stage.height - FIT_INSETS.top - FIT_INSETS.bottom);
   const zoom = clamp(Math.min(freeW / canvas.width, freeH / canvas.height, 1), ZOOM_MIN, ZOOM_MAX);
-  return { zoom, ...centered(stage, canvas, zoom), fitted: true };
+  return { zoom, ...centered(stage, canvas, zoom, reserveRight), fitted: true };
 }
 
 /** Zooms by `factor`, keeping the layout point under `anchor` (stage CSS pixels) fixed. */

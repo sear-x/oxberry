@@ -3,11 +3,19 @@ import {
   ASPECT_IDS,
   ASPECT_PRESETS,
   aspectRatio,
+  boxRectToContent,
   computeLayout,
+  contentRectToBox,
+  coverCrop,
+  coverFit,
   DEFAULT_FRAME,
+  DEFAULT_LAYOUT,
+  LAYOUT_KINDS,
+  LIMITS,
   OUTPUT_SCALES,
   type FrameSettings,
   type Layout,
+  type LayoutSettings,
 } from '../../src/core';
 
 function frame(overrides: Partial<FrameSettings> = {}): FrameSettings {
@@ -31,6 +39,157 @@ describe('aspect presets', () => {
     expect(aspectRatio('16:9')).toBeCloseTo(16 / 9);
     expect(aspectRatio('github-readme')).toBe(2);
     expect(aspectRatio('1:1')).toBe(1);
+  });
+});
+
+describe('computeLayout: multi-shot', () => {
+  const desktop = { width: 1600, height: 1000 };
+  const phone = { width: 390, height: 844 };
+  const settings = (overrides: Partial<LayoutSettings> = {}): LayoutSettings => ({ ...DEFAULT_LAYOUT, ...overrides });
+
+  it('reports a plain single shot when no layout is given', () => {
+    const layout = computeLayout(desktop, frame(), 1);
+    expect(layout.kind).toBe('single');
+    expect(layout.secondary).toBeNull();
+    expect(layout.secondarySource).toBeNull();
+    expect(layout.splitX).toBeNull();
+  });
+
+  it('falls back to a single shot when the second image is missing', () => {
+    for (const kind of LAYOUT_KINDS) {
+      const multi = computeLayout(desktop, frame(), 1, { layout: settings({ kind }), secondary: null });
+      expect(multi).toEqual(computeLayout(desktop, frame(), 1));
+    }
+  });
+
+  it('ignores the second image in the single layout', () => {
+    const layout = computeLayout(desktop, frame(), 1, { layout: settings(), secondary: phone });
+    expect(layout).toEqual(computeLayout(desktop, frame(), 1));
+  });
+
+  it('desktop + phone puts the phone beside the screenshot, centred vertically', () => {
+    const layout = computeLayout(desktop, frame({ padding: 64 }), 1, {
+      layout: settings({ kind: 'desktop-phone', gap: 48, phoneScale: 80 }),
+      secondary: phone,
+    });
+    // Phone: 800 tall (80% of 1000), 370 wide (800 * 390 / 844 rounded).
+    expect(layout.kind).toBe('desktop-phone');
+    expect(layout.image).toEqual({ x: 64, y: 64, w: 1600, h: 1000 });
+    expect(layout.secondary).toEqual({ x: 64 + 1600 + 48, y: 64 + 100, w: 370, h: 800 });
+    expect(layout.canvas).toEqual({ width: 64 + 1600 + 48 + 370 + 64, height: 1128 });
+    expect(layout.secondarySource).toEqual(phone);
+  });
+
+  it('desktop + phone honours gap and phone size', () => {
+    const tight = computeLayout(desktop, frame({ padding: 0 }), 1, {
+      layout: settings({ kind: 'desktop-phone', gap: 0, phoneScale: 100 }),
+      secondary: { width: 500, height: 1000 },
+    });
+    expect(tight.secondary).toEqual({ x: 1600, y: 0, w: 500, h: 1000 });
+    expect(tight.canvas).toEqual({ width: 2100, height: 1000 });
+
+    const small = computeLayout(desktop, frame({ padding: 0 }), 1, {
+      layout: settings({ kind: 'desktop-phone', gap: 100, phoneScale: 40 }),
+      secondary: { width: 500, height: 1000 },
+    });
+    expect(small.secondary).toEqual({ x: 1700, y: 300, w: 200, h: 400 });
+  });
+
+  it('desktop + phone clamps out-of-range settings', () => {
+    const layout = computeLayout(desktop, frame({ padding: 0 }), 1, {
+      layout: settings({ kind: 'desktop-phone', gap: 9999, phoneScale: 500 }),
+      secondary: { width: 500, height: 1000 },
+    });
+    // Phone size stops at its limit (twice the desktop height), not at the 500 asked for.
+    expect(LIMITS.phoneScale.max).toBe(200);
+    expect(layout.secondary).toEqual({ x: 1600 + LIMITS.layoutGap.max, y: 0, w: 1000, h: 2000 });
+    expect(layout.image.y).toBe(500);
+  });
+
+  it('desktop + phone lets the phone be taller than the desktop shot', () => {
+    const small = { width: 680, height: 400 };
+    const layout = computeLayout(small, frame({ padding: 0 }), 2, {
+      layout: settings({ kind: 'desktop-phone', gap: 40, phoneScale: 150 }),
+      secondary: { width: 1080, height: 2340 },
+    });
+    expect(layout.secondary).toEqual({ x: 720, y: 0, w: 277, h: 600 });
+    // The shorter desktop card is centred beside it.
+    expect(layout.image).toEqual({ x: 0, y: 100, w: 680, h: 400 });
+    expect(layout.output).toEqual({ width: 1994, height: 1200 });
+  });
+
+  it('accepts any render scale, for a preview sharper than the export', () => {
+    const layout = computeLayout(desktop, frame({ padding: 10 }), 3);
+    expect(layout.scale).toBe(3);
+    expect(layout.canvas).toEqual({ width: 1620, height: 1020 });
+    expect(layout.output).toEqual({ width: 4860, height: 3060 });
+  });
+
+  it('desktop + phone centres the pair inside a fixed aspect ratio', () => {
+    const layout = computeLayout(desktop, frame({ aspect: '1:1', padding: 0 }), 1, {
+      layout: settings({ kind: 'desktop-phone', gap: 100, phoneScale: 100 }),
+      secondary: { width: 500, height: 1000 },
+    });
+    expect(layout.canvas).toEqual({ width: 2200, height: 2200 });
+    expect(layout.image).toEqual({ x: 0, y: 600, w: 1600, h: 1000 });
+    expect(layout.secondary).toEqual({ x: 1700, y: 600, w: 500, h: 1000 });
+  });
+
+  it('gives the phone card its own clamped radius', () => {
+    const layout = computeLayout({ width: 1000, height: 100 }, frame({ radius: 40 }), 1, {
+      layout: settings({ kind: 'desktop-phone', phoneScale: 50 }),
+      secondary: { width: 100, height: 100 },
+    });
+    expect(layout.radius).toBe(40);
+    expect(layout.secondary).toMatchObject({ w: 50, h: 50 });
+    expect(layout.secondaryRadius).toBe(25);
+  });
+
+  it('before / after keeps the single-shot canvas and places the divider', () => {
+    const single = computeLayout(desktop, frame(), 2);
+    const layout = computeLayout(desktop, frame(), 2, {
+      layout: settings({ kind: 'before-after', split: 25 }),
+      secondary: phone,
+    });
+    expect(layout.kind).toBe('before-after');
+    expect(layout.canvas).toEqual(single.canvas);
+    expect(layout.output).toEqual(single.output);
+    expect(layout.secondary).toEqual(layout.image);
+    expect(layout.splitX).toBe(400);
+  });
+
+  it('before / after keeps the divider on a whole pixel inside the allowed range', () => {
+    const at = (split: number) =>
+      computeLayout({ width: 333, height: 100 }, frame(), 1, {
+        layout: settings({ kind: 'before-after', split }),
+        secondary: phone,
+      }).splitX;
+    expect(at(50)).toBe(167);
+    expect(at(-20)).toBe(33);
+    expect(at(400)).toBe(300);
+  });
+});
+
+describe('cover fit', () => {
+  it('scales a same-shaped image with no crop', () => {
+    const box = { width: 1000, height: 600 };
+    const content = { width: 2000, height: 1200 };
+    expect(coverFit(content, box)).toEqual({ scale: 0.5, offsetX: 0, offsetY: 0 });
+    expect(coverCrop(content, box)).toEqual({ x: 0, y: 0, w: 2000, h: 1200 });
+  });
+
+  it('crops the overflow evenly from both sides', () => {
+    const box = { width: 1000, height: 600 };
+    expect(coverCrop({ width: 1000, height: 1000 }, box)).toEqual({ x: 0, y: 200, w: 1000, h: 600 });
+    expect(coverCrop({ width: 2000, height: 600 }, box)).toEqual({ x: 500, y: 0, w: 1000, h: 600 });
+  });
+
+  it('maps rectangles to the content and back', () => {
+    const fit = coverFit({ width: 1000, height: 1000 }, { width: 1000, height: 600 });
+    const rect = { x: 100, y: 50, w: 200, h: 80 };
+    const inContent = boxRectToContent(rect, fit);
+    expect(inContent).toEqual({ x: 100, y: 250, w: 200, h: 80 });
+    expect(contentRectToBox(inContent, fit)).toEqual(rect);
   });
 });
 

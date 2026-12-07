@@ -9,7 +9,10 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "typecheck": "tsc -p tsconfig.core.json && tsc -p tsconfig.studio.json && tsc -p tsconfig.node.json",
+    "build:cli": "vite build -c vite.cli.config.ts --logLevel error",
+    "prerender": "npm run --silent build:cli",
+    "render": "node dist-cli/oxberry.js",
+    "typecheck": "tsc -p tsconfig.core.json && tsc -p tsconfig.studio.json && tsc -p tsconfig.cli.json && tsc -p tsconfig.node.json",
     "test": "vitest run"
   },
   "devDependencies": {
@@ -19,5 +22,8 @@
     "typescript": "^7.0.2",
     "vite": "^8.4.1",
     "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@napi-rs/canvas": "^1.2.1"
   }
 }

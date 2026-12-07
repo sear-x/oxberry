@@ -63,9 +63,11 @@ export function loadSampleImage(): Promise<LoadedImage> {
   return rasterise(sampleUrl, SAMPLE_NAME);
 }
 
+/** How an image arrived. `slot` means it was dropped on the empty second-image slot. */
+export type ImageOrigin = 'paste' | 'drop' | 'slot';
+
 export interface ImageInputHandlers {
-  /** `fromFile` is false for a clipboard paste, which has no meaningful file name. */
-  onImage(blob: Blob, name: string, fromFile: boolean): void;
+  onImage(blob: Blob, name: string, origin: ImageOrigin): void;
   onRecipeFile(file: File): void;
   onReject(message: string): void;
 }
@@ -74,15 +76,23 @@ function hasFiles(event: DragEvent): boolean {
   return Array.from(event.dataTransfer?.types ?? []).includes('Files');
 }
 
-/** Wires Ctrl+V paste (anywhere) and drag-and-drop (anywhere, highlighted on `dropZone`). */
-export function installImageInput(dropZone: HTMLElement, handlers: ImageInputHandlers): void {
+/**
+ * Wires Ctrl+V paste (anywhere) and drag-and-drop (anywhere, highlighted on
+ * `dropZone`). A drop on an element carrying `slotAttribute` is reported as
+ * meant for the second image.
+ */
+export function installImageInput(
+  dropZone: HTMLElement,
+  slotAttribute: string,
+  handlers: ImageInputHandlers,
+): void {
   window.addEventListener('paste', (event) => {
     const items = Array.from(event.clipboardData?.items ?? []);
     const imageItem = items.find((item) => item.kind === 'file' && item.type.startsWith('image/'));
     const file = imageItem?.getAsFile();
     if (!file) return; // Plain text paste into a field keeps working normally.
     event.preventDefault();
-    handlers.onImage(file, 'pasted-shot.png', false);
+    handlers.onImage(file, 'pasted-shot.png', 'paste');
   });
 
   let depth = 0;
@@ -117,7 +127,10 @@ export function installImageInput(dropZone: HTMLElement, handlers: ImageInputHan
     const file = event.dataTransfer?.files[0];
     if (!file) return;
     if (isJsonFile(file)) handlers.onRecipeFile(file);
-    else if (isImageFile(file)) handlers.onImage(file, file.name, true);
+    else if (isImageFile(file)) {
+      const onSlot = event.target instanceof Element && event.target.closest(`[${slotAttribute}]`) !== null;
+      handlers.onImage(file, file.name, onSlot ? 'slot' : 'drop');
+    }
     else handlers.onReject('Drop an image or a recipe .json file.');
   });
 }

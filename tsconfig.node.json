@@ -4,5 +4,5 @@
     "lib": ["ES2022"],
     "types": ["node"]
   },
-  "include": ["vite.config.ts", "tests/repo"]
+  "include": ["vite.config.ts", "vite.cli.config.ts","tests/repo"]
 }

@@ -28,6 +28,10 @@ interface Call {
 /** A canvas context that records every call instead of drawing. */
 class RecordingContext implements Canvas2DLike {
   fillStyle: string | object = '#000';
+  strokeStyle: string | object = '#000';
+  lineWidth = 1;
+  lineCap = 'butt';
+  lineJoin = 'miter';
   shadowColor = 'transparent';
   shadowBlur = 0;
   shadowOffsetX = 0;
@@ -70,6 +74,15 @@ class RecordingContext implements Canvas2DLike {
   }
   clip(): void {
     this.record('clip', []);
+  }
+  arc(...args: number[]): void {
+    this.record('arc', args);
+  }
+  fill(): void {
+    this.record('fill', [this.fillStyle]);
+  }
+  stroke(): void {
+    this.record('stroke', [this.strokeStyle, this.lineWidth]);
   }
   clearRect(...args: number[]): void {
     this.record('clearRect', args);
@@ -115,8 +128,13 @@ function setup() {
   return { log, scratches, env, ctx, source, image, methods };
 }
 
+/** These tests reason in 1x pixels unless a test asks for another scale. */
 function recipeWith(overrides: Partial<OxberryRecipe>): OxberryRecipe {
-  return { ...createDefaultRecipe({ name: 'shot', width: 1000, height: 600 }), ...overrides };
+  return {
+    ...createDefaultRecipe({ name: 'shot', width: 1000, height: 600 }),
+    output: { format: 'png', scale: 1 },
+    ...overrides,
+  };
 }
 
 describe('renderRecipe', () => {
@@ -265,6 +283,281 @@ describe('renderRecipe', () => {
     renderRecipe(a.ctx, a.source, recipe, a.env);
     renderRecipe(b.ctx, b.source, recipe, b.env);
     expect(strip(a.log)).toEqual(strip(b.log));
+  });
+});
+
+describe('renderRecipe: multi-shot layouts', () => {
+  const phone = { image: { name: 'phone-image' }, width: 400, height: 800 };
+
+  it('renders a multi-shot recipe as a single shot when there is no second image', () => {
+    const plain = setup();
+    renderRecipe(plain.ctx, plain.source, recipeWith({}), plain.env);
+    const half = setup();
+    const recipe = recipeWith({ layout: { kind: 'desktop-phone', gap: 48, phoneScale: 80, split: 50 } });
+    const layout = renderRecipe(half.ctx, half.source, recipe, half.env);
+    expect(layout.kind).toBe('single');
+    expect(layout.canvas).toEqual({ width: 1128, height: 728 });
+    expect(half.methods('main')).toEqual(plain.methods('main'));
+    expect(half.scratches).toHaveLength(1);
+  });
+
+  it('desktop + phone draws a second card beside the first, under the same shadow', () => {
+    const { ctx, source, env, log, scratches } = setup();
+    const recipe = recipeWith({
+      layout: { kind: 'desktop-phone', gap: 50, phoneScale: 100, split: 50 },
+      frame: { aspect: 'auto', padding: 20, radius: 12, shadow: 50 },
+      output: { format: 'png', scale: 2 },
+    });
+    const layout = renderRecipe(ctx, source, recipe, env, phone);
+
+    // Phone: 600 tall (100% of the main height), 300 wide from its 1:2 shape.
+    expect(layout.kind).toBe('desktop-phone');
+    expect(layout.secondary).toEqual({ x: 1070, y: 20, w: 300, h: 600 });
+    expect(layout.canvas).toEqual({ width: 1390, height: 640 });
+
+    expect(scratches[0]).toMatchObject({ width: 2000, height: 1200 });
+    expect(scratches[1]).toMatchObject({ width: 600, height: 1200, readback: false });
+    const draws = log.filter((c) => c.surface === 'main' && c.method === 'drawImage');
+    expect(draws).toHaveLength(2);
+    const shadow = shadowParams(50, 2);
+    const withShadow = { shadowBlur: shadow?.blur, shadowOffsetY: shadow?.offsetY };
+    expect(draws[0]?.args).toEqual([scratches[0]?.surface.canvas, 40, 40, withShadow]);
+    expect(draws[1]?.args).toEqual([scratches[1]?.surface.canvas, 2140, 40, withShadow]);
+
+    // The phone card shows the whole phone image, with rounded corners.
+    const phoneDraw = log.find((c) => c.surface === 'scratch-1' && c.method === 'drawImage');
+    expect(phoneDraw?.args.slice(0, 9)).toEqual([phone.image, 0, 0, 400, 800, 0, 0, 600, 1200]);
+  });
+
+  it('before / after draws the second image right of the divider on the same card', () => {
+    const { ctx, source, env, log, scratches, methods } = setup();
+    const after = { image: { name: 'after-image' }, width: 2000, height: 1200 };
+    const recipe = recipeWith({ layout: { kind: 'before-after', gap: 48, phoneScale: 80, split: 30 } });
+    const layout = renderRecipe(ctx, source, recipe, env, after);
+
+    expect(layout.kind).toBe('before-after');
+    expect(layout.splitX).toBe(300);
+    expect(layout.canvas).toEqual({ width: 1128, height: 728 });
+    expect(scratches).toHaveLength(1);
+    expect(methods('main').filter((m) => m === 'drawImage')).toHaveLength(1);
+
+    const cardDraws = log.filter((c) => c.surface === 'scratch-0' && c.method === 'drawImage');
+    expect(cardDraws).toHaveLength(2);
+    // Same shape as the card, twice the pixels: the whole After image is used.
+    expect(cardDraws[1]?.args.slice(0, 9)).toEqual([after.image, 0, 0, 2000, 1200, 0, 0, 1000, 600]);
+
+    // The clip for the After half starts at the divider.
+    const card = log.filter((c) => c.surface === 'scratch-0');
+    const afterDraw = card.indexOf(cardDraws[1]!);
+    const clipStart = card.slice(0, afterDraw).map((c) => c.method).lastIndexOf('moveTo');
+    expect(card[clipStart]?.args).toEqual([300, 0]);
+
+    // Divider: 2px wide, centred on the split, full height.
+    const divider = card.find((c) => c.method === 'fillRect');
+    expect(divider?.args.slice(0, 4)).toEqual([299, 0, 2, 600]);
+  });
+
+  it('before / after crops a differently shaped second image to cover the card', () => {
+    const { ctx, source, env, log } = setup();
+    const tall = { image: { name: 'tall' }, width: 1000, height: 1000 };
+    const recipe = recipeWith({ layout: { kind: 'before-after', gap: 48, phoneScale: 80, split: 50 } });
+    renderRecipe(ctx, source, recipe, env, tall);
+    const draw = log.filter((c) => c.surface === 'scratch-0' && c.method === 'drawImage')[1];
+    expect(draw?.args.slice(0, 9)).toEqual([tall.image, 0, 200, 1000, 600, 0, 0, 1000, 600]);
+  });
+
+  it('before / after applies each blur box to both images', () => {
+    const { ctx, source, env, log, scratches } = setup();
+    const after = { image: { name: 'after-image' }, width: 2000, height: 1200 };
+    const recipe = recipeWith({
+      layout: { kind: 'before-after', gap: 48, phoneScale: 80, split: 50 },
+      blurs: [{ id: 'b', x: 400, y: 100, w: 200, h: 40, strength: 10 }],
+    });
+    renderRecipe(ctx, source, recipe, env, after);
+
+    // One patch from each image.
+    expect(scratches).toHaveLength(3);
+    const grabs = [1, 2].map((n) => log.find((c) => c.surface === `scratch-${n}` && c.method === 'drawImage'));
+    expect(grabs[0]?.args[0]).toBe(source.image);
+    expect(grabs[1]?.args[0]).toBe(after.image);
+    // The After image has twice the pixels, so the box and the radius double.
+    const margin = 20 * BLUR_PASSES;
+    expect(grabs[1]?.args.slice(1, 5)).toEqual([800 - margin, 200 - margin, 400 + margin * 2, 80 + margin * 2]);
+
+    // Both patches land on the same spot of the card.
+    const cardDraws = log.filter((c) => c.surface === 'scratch-0' && c.method === 'drawImage');
+    expect(cardDraws).toHaveLength(4);
+    expect(cardDraws[1]?.args.slice(5, 9)).toEqual([400, 100, 200, 40]);
+    expect(cardDraws[3]?.args.slice(5, 9)).toEqual([400, 100, 200, 40]);
+  });
+});
+
+describe('renderRecipe: annotations', () => {
+  it('draws annotations last, after the card', () => {
+    const { ctx, source, env, methods } = setup();
+    const recipe = recipeWith({
+      backdrop: { kind: 'color', hex: '#112233' },
+      annotations: [{ id: 'n', kind: 'callout', x: 100, y: 100 }],
+    });
+    renderRecipe(ctx, source, recipe, env);
+    const main = methods('main');
+    expect(main.slice(0, 6)).toEqual(['setTransform', 'clearRect', 'fillRect', 'save', 'drawImage', 'restore']);
+    expect(main.slice(6)).toContain('arc');
+    expect(main.at(-1)).toBe('restore');
+  });
+
+  it('places a pin at its source position, scaled for the output', () => {
+    const { ctx, source, env, log } = setup();
+    const recipe = recipeWith({
+      frame: { aspect: 'auto', padding: 50, radius: 0, shadow: 0 },
+      annotations: [{ id: 'n', kind: 'callout', x: 100, y: 200 }],
+      annotationStyle: { color: '#ff0000', size: 10 },
+      output: { format: 'png', scale: 2 },
+    });
+    renderRecipe(ctx, source, recipe, env);
+    const arcs = log.filter((c) => c.surface === 'main' && c.method === 'arc');
+    // Ring, then the disc inside it.
+    expect(arcs).toHaveLength(2);
+    expect(arcs[0]?.args.slice(0, 3)).toEqual([300, 500, 20]);
+    expect(arcs[1]?.args[2]).toBeLessThan(20);
+    const fills = log.filter((c) => c.surface === 'main' && c.method === 'fill');
+    expect(fills.map((c) => c.args[0])).toEqual(['#ffffff', '#ff0000']);
+  });
+
+  it('fills an arrow in the annotation colour over a contrasting outline', () => {
+    const { ctx, source, env, log } = setup();
+    const recipe = recipeWith({
+      annotations: [{ id: 'a', kind: 'arrow', x1: 10, y1: 10, x2: 200, y2: 10 }],
+      annotationStyle: { color: '#ffe066', size: 12 },
+    });
+    renderRecipe(ctx, source, recipe, env);
+    const stroke = log.find((c) => c.surface === 'main' && c.method === 'stroke');
+    const fill = log.find((c) => c.surface === 'main' && c.method === 'fill');
+    // A light colour gets dark ink.
+    expect(stroke?.args[0]).toBe('#0e1014');
+    expect(fill?.args[0]).toBe('#ffe066');
+  });
+
+  it('draws nothing extra when there are no annotations', () => {
+    const { ctx, source, env, methods } = setup();
+    renderRecipe(ctx, source, recipeWith({}), env);
+    expect(methods('main')).not.toContain('arc');
+    expect(methods('main')).not.toContain('stroke');
+  });
+});
+
+describe('renderRecipe: blur boxes on the second image', () => {
+  const phone = { image: { name: 'phone-image' }, width: 400, height: 800 };
+  const phoneLayout = { kind: 'desktop-phone', gap: 50, phoneScale: 100, split: 50 } as const;
+  const onPhone = { id: 'b', x: 40, y: 100, w: 200, h: 60, strength: 10, target: 'secondary' } as const;
+
+  it('bakes a secondary box into the phone card, in phone pixels', () => {
+    const { ctx, source, env, log, scratches } = setup();
+    const recipe = recipeWith({ layout: phoneLayout, blurs: [onPhone] });
+    renderRecipe(ctx, source, recipe, env, phone);
+
+    // Main card, phone card, then the blurred patch cut from the phone image.
+    expect(scratches).toHaveLength(3);
+    expect(scratches[2]?.readback).toBe(true);
+    const cut = log.find((c) => c.surface === 'scratch-2' && c.method === 'drawImage');
+    expect(cut?.args[0]).toBe(phone.image);
+
+    // The main card is left alone; the phone card (300 x 600 for a 400 x 800 image) gets the patch.
+    expect(log.filter((c) => c.surface === 'scratch-0' && c.method === 'drawImage')).toHaveLength(1);
+    const phoneDraws = log.filter((c) => c.surface === 'scratch-1' && c.method === 'drawImage');
+    expect(phoneDraws).toHaveLength(2);
+    expect(phoneDraws[1]?.args[0]).toBe(scratches[2]?.surface.canvas);
+    expect(phoneDraws[1]?.args.slice(5, 9)).toEqual([30, 75, 150, 45]);
+  });
+
+  it('keeps main and phone boxes apart', () => {
+    const { ctx, source, env, log, scratches } = setup();
+    const onMain = { id: 'a', x: 40, y: 100, w: 200, h: 60, strength: 10 };
+    renderRecipe(ctx, source, recipeWith({ layout: phoneLayout, blurs: [onMain, onPhone] }), env, phone);
+    // Surfaces in the order they are made: main card, its patch, phone card, its patch.
+    const drawn = (surface: string) =>
+      log.filter((c) => c.surface === surface && c.method === 'drawImage').map((c) => c.args[0]);
+    expect(drawn('scratch-0')).toEqual([source.image, scratches[1]?.surface.canvas]);
+    expect(drawn('scratch-1')).toEqual([source.image]);
+    expect(drawn('scratch-2')).toEqual([phone.image, scratches[3]?.surface.canvas]);
+    expect(drawn('scratch-3')).toEqual([phone.image]);
+  });
+
+  it('skips a secondary box when no second image is drawn', () => {
+    const { ctx, source, env, scratches } = setup();
+    renderRecipe(ctx, source, recipeWith({ layout: phoneLayout, blurs: [onPhone] }), env);
+    expect(scratches).toHaveLength(1);
+  });
+
+  it('before / after applies a secondary box to the After half only', () => {
+    const { ctx, source, env, log, scratches } = setup();
+    const after = { image: { name: 'after-image' }, width: 2000, height: 1200 };
+    const recipe = recipeWith({
+      layout: { kind: 'before-after', gap: 48, phoneScale: 80, split: 50 },
+      blurs: [{ id: 'b', x: 1200, y: 200, w: 400, h: 80, strength: 10, target: 'secondary' }],
+    });
+    renderRecipe(ctx, source, recipe, env, after);
+    // One patch, cut from the After image, placed at half size on the 1000 x 600 card.
+    expect(scratches).toHaveLength(2);
+    const cut = log.find((c) => c.surface === 'scratch-1' && c.method === 'drawImage');
+    expect(cut?.args[0]).toBe(after.image);
+    const cardDraws = log.filter((c) => c.surface === 'scratch-0' && c.method === 'drawImage');
+    expect(cardDraws).toHaveLength(3);
+    expect(cardDraws[2]?.args.slice(5, 9)).toEqual([600, 100, 200, 40]);
+  });
+});
+
+describe('renderRecipe: per-annotation style and render scale', () => {
+  it('draws each annotation in its own colour and size, falling back to the shared style', () => {
+    const { ctx, source, env, log } = setup();
+    const recipe = recipeWith({
+      frame: { aspect: 'auto', padding: 0, radius: 0, shadow: 0 },
+      annotations: [
+        { id: 'a', kind: 'callout', x: 100, y: 100 },
+        { id: 'b', kind: 'callout', x: 300, y: 100, color: '#ffe066', size: 30 },
+      ],
+      annotationStyle: { color: '#ff0000', size: 10 },
+    });
+    renderRecipe(ctx, source, recipe, env);
+    const arcs = log.filter((c) => c.surface === 'main' && c.method === 'arc');
+    expect(arcs[0]?.args.slice(0, 3)).toEqual([100, 100, 10]);
+    expect(arcs[2]?.args.slice(0, 3)).toEqual([300, 100, 30]);
+    const fills = log.filter((c) => c.surface === 'main' && c.method === 'fill').map((c) => c.args[0]);
+    // Rim then disc, for each pin: light ink on red, dark ink on yellow.
+    expect(fills).toEqual(['#ffffff', '#ff0000', '#0e1014', '#ffe066']);
+  });
+
+  it('draws an annotation outside the main screenshot, e.g. on the phone card', () => {
+    const { ctx, source, env, log } = setup();
+    const recipe = recipeWith({
+      frame: { aspect: 'auto', padding: 20, radius: 0, shadow: 0 },
+      annotations: [{ id: 'a', kind: 'callout', x: 1200, y: -10 }],
+    });
+    renderRecipe(ctx, source, recipe, env);
+    const arc = log.find((c) => c.surface === 'main' && c.method === 'arc');
+    expect(arc?.args.slice(0, 2)).toEqual([1220, 10]);
+  });
+
+  it('keeps the arrow outline a hairline', () => {
+    const { ctx, source, env, log } = setup();
+    const recipe = recipeWith({
+      annotations: [{ id: 'a', kind: 'arrow', x1: 10, y1: 10, x2: 200, y2: 10, size: 20 }],
+    });
+    renderRecipe(ctx, source, recipe, env);
+    const stroke = log.find((c) => c.surface === 'main' && c.method === 'stroke');
+    // Half of the stroke hides under the fill, so the visible outline is under 1/20 of the size.
+    expect(Number(stroke?.args[1]) / 2).toBeLessThan(20 / 20 + 1e-9);
+    expect(Number(stroke?.args[1])).toBeGreaterThan(0);
+  });
+
+  it('renders the same composition at another pixel density on request', () => {
+    const { ctx, source, env, scratches } = setup();
+    const recipe = recipeWith({ frame: { aspect: 'auto', padding: 10, radius: 0, shadow: 0 } });
+    const layout = renderRecipe(ctx, source, recipe, env, null, 3);
+    expect(layout.scale).toBe(3);
+    expect(layout.canvas).toEqual({ width: 1020, height: 620 });
+    expect(layout.output).toEqual({ width: 3060, height: 1860 });
+    expect(scratches[0]).toMatchObject({ width: 3000, height: 1800 });
   });
 });
 

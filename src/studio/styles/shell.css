@@ -12,6 +12,11 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--inspector-w);
   min-height: 0;
+  /*
+   * The closed recipe drawer is parked off the right edge; it must never make
+   * the page scrollable. `clip` (not `hidden`) so focus cannot scroll it either.
+   */
+  overflow: clip;
 }
 
 /* ---------- Top bar ---------- */
@@ -127,7 +132,9 @@
   cursor: grab;
 }
 
-.stage[data-has-image='true'][data-tool='blur'] {
+.stage[data-has-image='true'][data-tool='blur'],
+.stage[data-has-image='true'][data-tool='callout'],
+.stage[data-has-image='true'][data-tool='arrow'] {
   cursor: crosshair;
 }
 
@@ -233,6 +240,199 @@
 .blur-box[data-compact='true'] .blur-handle[data-h='e'],
 .blur-box[data-compact='true'] .blur-handle[data-h='w'] {
   display: none;
+}
+
+/* While placing pins or arrows, blur boxes must not swallow the click (and the
+   other way round), so each tool edits its own kind of item. */
+.stage[data-tool='callout'] .blur-box,
+.stage[data-tool='arrow'] .blur-box,
+.stage[data-tool='blur'] .note,
+.stage[data-tool='blur'] .note-handle {
+  pointer-events: none;
+}
+
+/* ---------- Pins and arrows (hit targets only; the core renderer paints them) ---------- */
+
+.note-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.note {
+  position: absolute;
+  pointer-events: auto;
+  cursor: move;
+}
+
+.stage[data-pan='true'] .note,
+.stage[data-pan='true'] .note-handle {
+  cursor: inherit;
+}
+
+.note--pin {
+  border-radius: 50%;
+}
+
+.note--pin:hover {
+  box-shadow: 0 0 0 1.5px rgba(236, 238, 242, 0.75);
+}
+
+.note--pin[data-selected='true'] {
+  box-shadow:
+    0 0 0 2px rgba(0, 0, 0, 0.35),
+    0 0 0 3.5px var(--accent);
+}
+
+.note--arrow {
+  transform-origin: 0 50%;
+  border-radius: 3px;
+}
+
+.note--arrow:hover {
+  box-shadow: inset 0 0 0 1px rgba(236, 238, 242, 0.45);
+}
+
+.note--arrow[data-selected='true'] {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.note-handle {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  margin: -5.5px 0 0 -5.5px;
+  border: 1.5px solid var(--accent);
+  border-radius: 50%;
+  background: #ffffff;
+  pointer-events: auto;
+  cursor: crosshair;
+}
+
+/* A larger invisible hit area so the endpoints are easy to grab. */
+.note-handle::after {
+  content: '';
+  position: absolute;
+  inset: -7px;
+}
+
+/* ---------- Before / After divider grip (editing aid, never exported) ---------- */
+
+.split-handle {
+  position: absolute;
+  z-index: 4;
+  width: 18px;
+  margin-left: -9px;
+  cursor: ew-resize;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+/* The exported divider is already painted underneath; this only lights it up. */
+.split-handle::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  margin-left: -1px;
+  background: transparent;
+  transition: background-color 0.12s ease;
+}
+
+.split-handle:hover::before,
+.split-handle[data-active='true']::before {
+  background: var(--accent);
+}
+
+.split-handle__knob {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  width: 24px;
+  height: 24px;
+  margin: -12px 0 0 -12px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow:
+    0 1px 5px rgba(0, 0, 0, 0.45),
+    0 0 0 1px rgba(0, 0, 0, 0.18);
+  pointer-events: auto;
+}
+
+.split-handle__knob i {
+  width: 1.5px;
+  height: 9px;
+  border-radius: 1px;
+  background: #5b6270;
+}
+
+.split-handle[data-active='true'] .split-handle__knob {
+  box-shadow:
+    0 1px 5px rgba(0, 0, 0, 0.45),
+    0 0 0 2px var(--accent);
+}
+
+/* With a drawing tool active only the knob grabs, so a blur box, pin or arrow
+   can still start on the divider line itself. */
+.stage:not([data-tool='select']) .split-handle {
+  pointer-events: none;
+}
+
+.stage[data-pan='true'] .split-handle {
+  cursor: inherit;
+}
+
+/* ---------- Empty second-image slot (editing aid, never exported) ---------- */
+
+.slot {
+  position: absolute;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px;
+  border: 1px dashed #3a404c;
+  border-radius: 12px;
+  background: rgba(19, 21, 25, 0.82);
+  color: var(--text-2);
+  text-align: center;
+  transition:
+    border-color 0.12s ease,
+    color 0.12s ease;
+}
+
+.slot:hover,
+.stage[data-drop='true'] .slot {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.slot[data-kind='before-after'] {
+  border-radius: 0 10px 10px 0;
+  background: rgba(11, 12, 14, 0.66);
+}
+
+.slot__label {
+  font-weight: 500;
+  color: var(--text);
+}
+
+.slot__hint {
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+/* The slot stays clickable under the full-stage drop hint so a drop can land on it. */
+.stage[data-drop='true'] .slot {
+  z-index: 21;
 }
 
 /* ---------- Empty state ---------- */
@@ -363,15 +563,49 @@
 /* ---------- Right inspector: one column, hairline dividers, no nested cards ---------- */
 
 .inspector {
-  overflow-x: hidden;
-  overflow-y: auto;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-height: 0;
+  overflow: hidden;
   background: var(--panel);
   border-left: 1px solid var(--border);
 }
 
+.inspector__scroll {
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+/* Output is always in view, below the sections that scroll. */
+.inspector__pinned {
+  border-top: 1px solid var(--border);
+}
+
+/* The scrolling column ends where the pinned one begins: one line, not two. */
+.inspector__scroll .insp-section:last-child {
+  border-bottom: 0;
+}
+
+/* A very short window has no room to pin anything: scroll the whole column. */
+@media (max-height: 640px) {
+  .inspector {
+    display: block;
+    overflow-y: auto;
+  }
+
+  .inspector__scroll {
+    overflow: visible;
+  }
+}
+
 .insp-section {
-  padding: 14px 14px 16px;
+  padding: 9px 14px 12px;
   border-bottom: 1px solid var(--divider);
+}
+
+.insp-section[data-collapsed='true'] {
+  padding-bottom: 9px;
 }
 
 .insp-section:last-child {
@@ -382,8 +616,48 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 18px;
-  margin-bottom: 12px;
+  gap: 8px;
+  min-height: 20px;
+  margin-bottom: 8px;
+}
+
+.insp-section[data-collapsed='true'] .insp-section__head {
+  margin-bottom: 0;
+}
+
+.insp-section__title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font: inherit;
+}
+
+/* The whole heading is the fold / unfold control. */
+.insp-section__toggle {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: calc(100% + 6px);
+  height: 20px;
+  margin-left: -6px;
+  padding: 0 6px 0 3px;
+  border-radius: var(--radius-sm);
+  color: var(--text-3);
+  text-align: left;
+}
+
+.insp-section__toggle:hover,
+.insp-section__toggle:hover .kicker {
+  color: var(--text);
+}
+
+.insp-section__toggle svg {
+  flex: none;
+  transition: transform 0.12s ease;
+}
+
+.insp-section[data-collapsed='true'] .insp-section__toggle svg {
+  transform: rotate(-90deg);
 }
 
 .insp-section__meta {
@@ -420,6 +694,17 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Output: a label and its switch on one line */
+
+.output-row > :last-child {
+  flex: 0 0 150px;
+}
+
+.output-row + .output-row,
+.output-readouts {
+  margin-top: 8px;
 }
 
 /* Backdrop swatches */
@@ -504,27 +789,27 @@
   width: 86px;
 }
 
-/* Blur list */
+/* Item lists (blur boxes, annotations) */
 
-.blur-list {
+.item-list {
   display: grid;
   gap: 2px;
   margin: 0 -6px 4px;
 }
 
-.blur-item {
+.item-row {
   display: flex;
   align-items: center;
   gap: 2px;
   border-radius: var(--radius);
 }
 
-.blur-item:hover,
-.blur-item[data-selected='true'] {
+.item-row:hover,
+.item-row[data-selected='true'] {
   background: var(--hover);
 }
 
-.blur-item__main {
+.item-row__main {
   flex: 1;
   display: flex;
   align-items: center;
@@ -537,28 +822,53 @@
   text-align: left;
 }
 
-.blur-item[data-selected='true'] .blur-item__main {
+.item-row[data-selected='true'] .item-row__main {
   color: var(--text);
 }
 
-.blur-item[data-selected='true'] .blur-item__main svg {
+.item-row[data-selected='true'] .item-row__main svg {
   color: var(--accent);
 }
 
-.blur-item__name {
+.item-row__name {
   flex: 1;
 }
 
-.blur-item__dims {
+.item-row__dims {
   color: var(--text-3);
 }
 
-.blur-item .btn--small {
+.item-row .btn--small {
   margin-right: 3px;
 }
 
-.blur-detail {
-  margin-top: 12px;
+/* The colour of one pin or arrow, shown in its list row. */
+.item-row__dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
+}
+
+/* Which screenshot a blur box is on, when it is not the main one. */
+.item-row__tag {
+  margin-left: 6px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--control);
+  color: var(--text-3);
+  font-size: 10.5px;
+}
+
+.item-detail {
+  margin-top: 10px;
+}
+
+.item-detail__title {
+  margin-bottom: 8px;
+  color: var(--text-2);
+  font-weight: 500;
 }
 
 .xywh {
@@ -586,8 +896,125 @@
   font-size: 10.5px;
 }
 
-.blur-note {
-  margin-top: 12px;
+.xywh__cell b {
+  font-weight: 400;
+}
+
+/* Layout section */
+
+.layout-about b {
+  color: var(--text-2);
+  font-weight: 500;
+}
+
+.layout-slot,
+.layout-controls {
+  margin-top: 10px;
+}
+
+.layout-swap {
+  width: 100%;
+  margin-top: 10px;
+  justify-content: center;
+}
+
+.slot-add {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  height: 34px;
+  border: 1px dashed #3a404c;
+  border-radius: var(--radius);
+  color: var(--text-2);
+  font-weight: 500;
+  transition:
+    border-color 0.12s ease,
+    color 0.12s ease;
+}
+
+.slot-add:hover:not(:disabled) {
+  border-color: var(--text-3);
+  color: var(--text);
+}
+
+.slot-add:disabled {
+  opacity: 0.5;
+}
+
+.slot-add + .insp-hint {
+  margin-top: 8px;
+}
+
+.slot-file__label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--text-2);
+}
+
+.slot-file .item-row {
+  margin: 0 -6px;
+}
+
+.slot-file__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Annotation colour dots */
+
+.dot-swatches {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dot-swatch {
+  position: relative;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+
+.dot-swatch[aria-pressed='true'],
+.dot-swatch--custom[data-active='true'] {
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.3),
+    0 0 0 2px var(--panel),
+    0 0 0 3.5px var(--text);
+}
+
+/* The custom well shows the current colour once it is not one of the presets. */
+.dot-swatch--custom {
+  background: conic-gradient(#e5484d, #f5a524, #46a758, #4c8dff, #8e4ec6, #e5484d);
+  overflow: hidden;
+}
+
+.dot-swatch--custom[data-active='true'] {
+  background: var(--custom);
+  overflow: visible;
+}
+
+.dot-swatch--custom input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.item-detail .insp-row + .field {
+  margin-top: 13px;
+}
+
+.insp-note {
+  margin-top: 10px;
   color: var(--text-3);
   font-size: 11.5px;
   line-height: 1.5;
